@@ -53,7 +53,7 @@ function save() {
 /* ============ ÉTAT DE L'ÉCRAN ============ */
 const today = () => Core.iso(new Date());
 const curM = () => Core.ymOf(today());
-const ui = { tab: "home", seg: "ops", month: curM(), q: "", serie: "end", horizon: "year", pick: null, varPct: 0, extra: 0, past: false, sseg: "goals", ci: { m: 100, y: 10, r: 4 } };
+const ui = { tab: "home", seg: "ops", month: curM(), q: "", serie: "end", horizon: "year", pick: null, adj: {}, bm: curM(), past: false, sseg: "goals", ci: { m: 100, y: 10, r: 4 } };
 
 /* ============ TEXTE ============ */
 const $ = id => document.getElementById(id);
@@ -117,7 +117,7 @@ const err = m => { $("err").textContent = m; $("err").scrollIntoView({ block: "n
 const horizon = () => ui.horizon === "year" ? today().slice(0, 4) + "-12" : Core.addM(curM(), 12);
 const sim = (o = {}) => Core.simulate(DB, { today: today(), end: horizon(), expCats: expCats().map(c => c.id), incCats: INCOME_CATS.map(c => c.id), ...o });
 /* L'autre scénario (rythme moyen ou budget alloué). Rien à comparer sans enveloppe, ni sur l'épargne seule */
-const altSim = () => Object.keys(DB.budgets).length && ui.serie !== "endSav" ? sim({ extra: ui.extra, basis: DB.settings.basis === "budget" ? "habit" : "budget" }) : null;
+const altSim = () => Object.keys(DB.budgets).length && ui.serie !== "endSav" ? sim({ basis: DB.settings.basis === "budget" ? "habit" : "budget" }) : null;
 const firstM = () => DB.tx.reduce((a, t) => t.date < a ? t.date : a, today()).slice(0, 7);
 /* Le passé affiché à gauche de la courbe : depuis janvier, avec au moins 3 mois de recul si on les a */
 function pastRows(n = 3) {
@@ -190,15 +190,15 @@ const NAV = [["home", "house", "Accueil"], ["budget", "wallet", "Budget"], ["for
 function render() {
   document.body.classList.toggle("hide", DB.settings.hide);
   NAV.forEach(([t]) => t === ui.tab ? $("nav-" + t).setAttribute("aria-current", "page") : $("nav-" + t).removeAttribute("aria-current"));
-  $("view").innerHTML = ({ home: viewHome, budget: viewBudget, forecast: viewForecast, savings: viewSavings, settings: viewSettings })[ui.tab]();
+  $("view").innerHTML = ({ home: viewHome, budget: viewBudget, forecast: viewForecast, savings: viewSavings, settings: viewSettings, simu: viewSimu })[ui.tab]();
   draw();
 }
 function draw() {
   document.querySelectorAll("svg[data-curve]").forEach(el => {
     const f = ui.tab === "forecast";
-    drawCurve(el, pastRows(f ? 3 : 2), f ? sim({ varPct: ui.varPct, extra: ui.extra }) : sim(), f ? ui.serie : "end", f ? ui.pick : null, f ? altSim() : null);
+    drawCurve(el, pastRows(f ? 3 : 2), sim(), f ? ui.serie : "end", f ? ui.pick : null, f ? altSim() : null);
   });
-  const b = document.querySelector("svg[data-bars]"); if (b) drawBars(b, tableRows(sim({ varPct: ui.varPct, extra: ui.extra })));
+  const b = document.querySelector("svg[data-bars]"); if (b) drawBars(b, tableRows(sim()));
 }
 new ResizeObserver(() => draw()).observe($("view"));
 
@@ -248,14 +248,7 @@ function viewHome() {
   const age = DB.settings.lastExport ? (new Date(t) - new Date(DB.settings.lastExport)) / 864e5 : 999;
   if (!PREVIEW && DB.tx.length > 40 && age > 45) notes.push(`<button class="note" data-a="exportJSON">${icon("download")}<span class="grow">Aucune sauvegarde récente. Exporter tes données maintenant</span>${icon("chevron-right")}</button>`);
 
-  /* Disponible jusqu'à la prochaine paie */
-  const P = s.pay, late = P.vari - P.free, scale = Math.max(1, s.startBal, P.commit);
-  const month = has ? `<section><h2>${P.free >= 0 ? "Tu peux dépenser" : "Il va te manquer"}</h2>
-    <div class="row sp" style="align-items:baseline;margin:4px 0 2px"><span class="num xl m ${P.free < 0 ? "neg" : ""}">${esc(eurT(Math.abs(P.free), { r: 1 }))}</span>${P.free > 0 ? `<span class="mut">soit ${eur(Math.floor(P.free / P.days), { r: 1 })} par jour</span>` : ""}</div>
-    <p class="mut" style="margin-bottom:12px">${P.date ? `jusqu'au prochain revenu, ${dRel(P.date)}` : `jusqu'à la fin ${esc(de(mName(c)))}`}</p>
-    <div class="bar split"><i style="--c:var(--brand);width:${Math.max(0, Math.min(100, P.commit / scale * 100))}%"></i><i style="--c:var(--sun);width:${Math.max(0, P.free / scale * 100)}%"></i></div>
-    <div class="keys"><div><span class="dot" style="--c:var(--brand)"></span>Engagé<b>${eur(P.commit, { r: 1 })}</b></div><div><span class="dot" style="--c:var(--sun)"></span>Libre<b>${eur(Math.max(0, P.free), { r: 1 })}</b></div></div>
-    ${P.free > 0 && late > 5 ? `<p class="sm mut" style="margin-top:8px">${DB.settings.basis === "budget" ? "Ton budget prévoit encore" : "À ton rythme moyen, tu dépenserais"} ${eur(P.vari, { r: 1 })} d'ici là, soit ${eur(late, { r: 1 })} de trop.</p>` : ""}</section>` : "";
+  const month = bilanBlock(s, has);
 
   /* À venir (30 jours) */
   const lim = Core.addD(t, 30), up = [];
@@ -342,7 +335,7 @@ function segRec() {
 /* ============ PRÉVISIONS ============ */
 const tableRows = s => [...(ui.past ? Core.history(DB, Core.addM(curM(), -12) < firstM() ? firstM() : Core.addM(curM(), -12), Core.addM(curM(), -1)) : pastRows(3)), ...s.rows];
 function viewForecast() {
-  const o = { varPct: ui.varPct, extra: ui.extra }, s = sim(o), what = ui.varPct || ui.extra, base = what ? sim() : s, all = [...pastRows(3), ...s.rows];
+  const s = sim(), all = [...pastRows(3), ...s.rows];
   if (ui.pick && !all.some(r => r.m === ui.pick)) ui.pick = null;
   const key = ui.serie, v = r => key === "tot" ? r.end + r.endSav : r[key], p = all.find(r => r.m === ui.pick) || s.rows[s.rows.length - 1];
   const alt = altSim(), p2 = alt && !p.real ? alt.rows.find(r => r.m === p.m) : null;
@@ -358,7 +351,7 @@ function viewForecast() {
   /* Le calcul, ligne par ligne, du solde du jour au solde prévu */
   const bud = DB.settings.basis === "budget", sumT = k => s.rows.reduce((a, r) => a + r.todo[k], 0), nm = Core.activeMonths(DB, today()).length;
   const C = (l, d, x, c, act) => Math.abs(x) < .5 ? "" : `<${act ? `button data-a="${act[0]}" data-v="${act[1]}"` : "div"} class="li" style="min-height:54px"><span class="dot" style="--c:${c}"></span><span class="grow"><span class="t" style="display:block;white-space:normal">${l}</span><span class="d">${d}</span></span><span class="a">${eur(x, { r: 1, s: 1 })}</span></${act ? "button" : "div"}>`;
-  const recM = ty => DB.rec.filter(r => r.type === ty && !Core.over(r)).reduce((a, r) => a + r.amount / r.freq, 0), varM = expCats().reduce((a, k) => a + s.exp[k.id].v, 0) * (1 + ui.varPct / 100), incM = recM("income") + INCOME_CATS.reduce((a, k) => a + s.inc[k.id].v, 0), savM = recM("save") + ui.extra, left = incM - recM("expense") - varM - savM;
+  const N = normalMonth(s), recM = ty => ty === "save" ? N.sav : N.fix, varM = N.vari, incM = N.inc, savM = N.sav, left = N.left;
   const perM = x => `${eur(x, { r: 1 })} par mois`;
   const calc = `<section>${head(key === "end" ? "D'où vient ce chiffre" : "Ton compte, ligne par ligne")}
     <div class="li" style="min-height:48px"><span class="grow b">Sur ton compte aujourd'hui</span><span class="a ${s.startBal < 0 ? "neg" : ""}">${eur(s.startBal, { r: 1 })}</span></div>
@@ -377,10 +370,7 @@ function viewForecast() {
     <div class="li" style="min-height:44px"><span class="grow b">Solde en fin de mois</span><span class="a ${det.end < 0 ? "neg" : ""}">${eur(det.end, { r: 1 })}</span></div>
     <button class="btn g" data-a="planFor" data-v="${det.m}" style="margin-top:8px">${icon("calendar-clock")}Prévoir une dépense</button></section>`;
 
-  const wi = `<section>${head("Et si…", what ? `<button class="link" data-a="wiReset">Remettre à zéro</button>` : "")}
-    <label class="sl"><span>Dépenses courantes<b id="wv">${ui.varPct > 0 ? "+" : ui.varPct < 0 ? "−" : ""}${Math.abs(ui.varPct)} %</b></span><input type="range" id="wi-var" min="-50" max="50" step="5" value="${ui.varPct}"></label>
-    <label class="sl"><span>Épargne en plus chaque mois<b id="we">${eurT(ui.extra)}</b></span><input type="range" id="wi-ext" min="0" max="500" step="10" value="${ui.extra}"></label>
-    <p id="wr" style="margin-top:6px">${wiText(s, base)}</p></section>`;
+  const wi = `<section>${head("Et si tu dépensais autrement ?")}<p class="mut" style="margin:-6px 0 12px">Change une dépense et regarde l'effet sur le mois, l'année et ton compte.</p><button class="btn" data-a="go" data-v="simu">${icon("sliders")}Ajuster mes dépenses</button></section>`;
 
   const src = { manuel: "fixé par toi", enveloppe: "selon l'enveloppe", habitude: "selon ton rythme moyen" };
   const est = expCats().map(k => ({ k, e: s.exp[k.id] })).sort((a, b) => b.e.v - a.e.v), ei = INCOME_CATS.map(k => ({ k, e: s.inc[k.id] })).filter(x => x.e.v > 0);
@@ -408,9 +398,95 @@ function sheetLate() {
   openSheet(`À compter aussi en ${mName(m)} ?`, `<p class="mut">Coche ce que tu paies encore ce mois-ci. Laisse décoché ce qui est déjà payé, ou qui commence vraiment en ${mName(Core.addM(m, 1))}.</p>
     ${l.map(r => { const d = Core.atDay(m, r.day); return `<label class="li">${tile(r.type === "save" ? SAVE_CAT : catOf(r.cat))}<span class="grow"><span class="t" style="display:block">${esc(r.label || catOf(r.cat).n)}</span><span class="d">${d <= t ? "sera enregistré comme payé " + dRel(d) : "prévu " + dRel(d)}</span></span><span class="a">${eur(r.amount)}</span><input type="checkbox" data-late="${esc(r.id)}" ${r.type === "expense" && d > t ? "checked" : ""} style="width:24px;height:24px;accent-color:var(--brand);flex:none"></label>`; }).join("")}`, `<button class="btn" data-a="saveLate">Valider</button>`);
 }
-function wiText(s, b) {
-  if (!ui.varPct && !ui.extra) return `<span class="mut">Bouge un curseur pour voir l'effet sur la fin ${esc(de("année"))}.</span>`;
-  return `Fin ${mLong(horizon())} : <b>${eur(s.endBal, { r: 1 })}</b> sur le compte (${eur(s.endBal - b.endBal, { r: 1, s: 1 })}) et <b>${eur(s.endSav, { r: 1 })}</b> d'épargne (${eur(s.endSav - b.endSav, { r: 1, s: 1 })}).${s.low.v < 0 ? ` <b class="neg">Découvert ${dRel(s.low.date)}.</b>` : ""}`;
+/* ============ BILAN DU MOIS ET DE L'ANNÉE ============ */
+const yearNow = () => today().slice(0, 4);
+const yearSim = (db = DB, o = {}) => Core.simulate(db, { today: today(), end: yearNow() + "-12", expCats: expCats().map(c => c.id), incCats: INCOME_CATS.map(c => c.id), ...o });
+function yearRows(s) { const jan = yearNow() + "-01", from = firstM() > jan ? firstM() : jan; return [...(from < curM() ? Core.history(DB, from, Core.addM(curM(), -1)) : []), ...s.rows]; }
+const signed = (n, big) => `<span class="m nw ${n < -.5 ? "neg" : n > .5 ? "pos" : ""} ${big || ""}">${esc(eurT(n, { r: 1, s: 1 }))}</span>`;
+/* Un mois normal : revenus, récurrents, dépenses courantes, épargne */
+function normalMonth(s, db = DB) {
+  const rec = ty => db.rec.filter(r => r.type === ty && !Core.over(r)).reduce((a, r) => a + r.amount / r.freq, 0);
+  const o = { inc: rec("income") + INCOME_CATS.reduce((a, k) => a + s.inc[k.id].v, 0), fix: rec("expense"), vari: expCats().reduce((a, k) => a + s.exp[k.id].v, 0), sav: rec("save") };
+  o.left = o.inc - o.fix - o.vari - o.sav; return o;
+}
+function bilanBlock(s, has) {
+  const y = yearSim(), year = yearRows(y), past = firstM() < curM() ? Core.history(DB, firstM(), Core.addM(curM(), -1)) : [], all = [...past, ...y.rows], P = s.pay;
+  if (!year.some(r => r.inc || r.out || r.sav)) return "";
+  if (!all.some(r => r.m === ui.bm)) ui.bm = curM();
+  const r = all.find(x => x.m === ui.bm), i = all.indexOf(r), M = Core.bilan([r]), Y = Core.bilan(year), end = year[year.length - 1], before = Core.r2(r.end - M.net);
+  const line = (l, a, b, c) => `<tr><td>${l}</td><td>${eur(a, { r: 1 })}</td><td style="font-weight:600">${eur(b, { r: 1 })}</td></tr>`;
+  const nav = (d, ic, l) => `<button class="ib" data-a="bm" data-v="${d}" aria-label="${l}" ${all[i + d] ? "" : "disabled"}>${icon(ic)}</button>`;
+  const note = has && M.net > 0 && r.end < -.5 ? `<div class="note" style="margin-top:12px;flex-wrap:wrap">${icon("lightbulb")}<span class="grow">${cap(mName(r.m))} est positif, mais ton compte finit à ${eur(r.end, { r: 1 })} parce qu'il partait de ${eur(before, { r: 1 })} avant ce mois. Si ce départ te paraît faux, c'est souvent qu'un salaire noté n'est pas encore arrivé à la banque.</span><span class="acts" style="width:100%"><button class="btn g t" data-a="setBalance">Ajuster le solde</button></span></div>` : "";
+  const pay = has ? `<p class="mut sm" style="margin-top:12px">${P.date ? `Ton prochain revenu arrive ${dRel(P.date)}. ` : ""}${P.free >= 0 ? `D'ici là, tu peux encore dépenser <b>${eur(P.free, { r: 1 })}</b>, soit ${eur(Math.floor(P.free / P.days), { r: 1 })} par jour.` : `D'ici là, une fois tes factures payées, ton compte sera à <b class="neg">${eur(P.free, { r: 1 })}</b>, avant même tes dépenses courantes.`}</p>` : "";
+  return `<section>${head("Ton bilan")}
+    <div class="bil"><div><div class="bm">${nav(-1, "chevron-left", "Mois précédent")}<b>${cap(mName(r.m))}</b>${nav(1, "chevron-right", "Mois suivant")}</div>${signed(M.net, "num")}<span class="mut sm">${r.real ? "réel" : r.m === curM() ? "réel et prévu" : "prévu"}</span></div>
+      <div><div class="bm"><b>Année ${yearNow()}</b></div>${signed(Y.net, "num")}<span class="mut sm">${year[0].m.slice(5) === "01" ? "de janvier" : esc(de(mName(year[0].m)))} à décembre</span></div></div>
+    <table style="margin-top:10px"><thead><tr><th></th><th>${cap(mShort(r.m))}</th><th>${yearNow()}</th></tr></thead><tbody>${line("Revenus", M.inc, Y.inc)}${line("Dépenses", -M.out, -Y.out)}${line("Mis de côté", -M.sav, -Y.sav)}${has ? line("Compte à la fin", r.end, end.end) : ""}</tbody></table>
+    ${note}${pay}<button class="btn" data-a="go" data-v="simu" style="margin-top:14px">${icon("sliders")}Ajuster mes dépenses</button></section>`;
+}
+
+/* ============ SIMULATEUR D'AJUSTEMENT ============ (rien n'est enregistré avant « Appliquer ») */
+const stepOf = v => v < 100 ? 5 : v < 500 ? 10 : v < 1000 ? 25 : 50;
+function simItems() {
+  const s = yearSim(), out = [];
+  expCats().forEach(k => { if (s.exp[k.id].v >= 1) out.push({ id: "v:" + k.id, g: "vari", c: k, n: k.n, d: "par mois", v: s.exp[k.id].v, src: s.exp[k.id].src }); });
+  const fr = { 1: "par mois", 2: "tous les 2 mois", 3: "par trimestre", 6: "tous les 6 mois", 12: "par an" };
+  const recs = DB.rec.filter(r => r.type !== "income" && !Core.over(r)).sort((a, b) => b.amount / b.freq - a.amount / a.freq);
+  recs.forEach(r => out.push({ id: "r:" + r.id, g: r.type === "save" ? "save" : "fix", c: r.type === "save" ? SAVE_CAT : catOf(r.cat), n: txTitle(r), d: fr[r.freq], v: r.amount }));
+  if (!recs.some(r => r.type === "save")) out.push({ id: "s:new", g: "save", c: SAVE_CAT, n: "Épargne", d: "par mois", v: 0 });
+  return out;
+}
+/* Copie de la base avec les réglages du simulateur */
+function simDB() {
+  const db = JSON.parse(JSON.stringify(DB)), vari = {};
+  for (const id in ui.adj) {
+    const v = ui.adj[id], k = id.slice(2);
+    if (id[0] === "v") vari[k] = v;
+    else if (id[0] === "r") { const r = db.rec.find(r => r.id === k); if (r) r.amount = v; }
+    else if (v > 0) db.rec.push({ id: Core.uid(), type: "save", cat: "save", goal: (db.goals[0] || {}).id, label: "Épargne", amount: v, freq: 1, day: 5, next: nextDay(5), end: null, auto: true });
+  }
+  /* les dépenses courantes non réglées gardent leur montant, même si un récurrent de la même catégorie change */
+  simItems().forEach(x => { if (x.g === "vari" && vari[x.id.slice(2)] == null) vari[x.id.slice(2)] = x.v; });
+  expCats().forEach(k => { if (vari[k.id] == null) vari[k.id] = 0; });
+  return { db, vari };
+}
+const upFrom = rows => { let i = rows.length - 1; if (rows[i].end < -.5) return null; while (i > 0 && rows[i - 1].end >= -.5) i--; return i; };
+function simRes() {
+  const a = yearSim(), { db, vari } = simDB(), b = yearSim(db, { vari }), on = Object.keys(ui.adj).length;
+  const box = (l, x, y) => `<div><span class="mut">${l}</span><b class="num m ${y < -.5 ? "low" : ""}">${esc(eurT(y, { r: 1, s: l[0] !== "C" }))}</b><span class="dl m">${Math.abs(y - x) >= .5 ? esc(eurT(y - x, { r: 1, s: 1 })) : on ? "inchangé" : "actuel"}</span></div>`;
+  const ia = upFrom(a.rows), ib = upFrom(b.rows), say = i => i === null ? "à découvert fin décembre" : i === 0 ? "sans découvert en fin de mois" : `au-dessus de zéro dès fin ${mName(b.rows[i].m)}`;
+  return `<div class="res">${box("Mois normal", normalMonth(a).left, normalMonth(b, db).left)}${box("Année " + yearNow(), Core.bilan(yearRows(a)).net, Core.bilan(yearRows(b)).net)}${box("Compte fin déc.", a.endBal, b.endBal)}</div>
+    ${DB.open != null ? `<p class="sm" style="padding-top:8px">Ton compte : ${say(ib)}${on && ia !== ib ? ` <span class="mut">(avant : ${say(ia)})</span>` : ""}.</p>` : ""}`;
+}
+const simDelta = x => { const v = ui.adj[x.id], d = v == null ? 0 : v - x.v; return Math.abs(d) < .005 ? x.d : `${x.d}, <b class="${(x.g === "save" ? d > 0 : d < 0) ? "pos" : "neg"}">${esc(eurT(d, { s: 1 }))}</b>`; };
+function viewSimu() {
+  const it = simItems(), on = Object.keys(ui.adj).length;
+  const row = x => `<div class="li adj"><span class="grow"><span class="t" style="display:block">${esc(x.n)}</span><span class="d" id="d-${esc(x.id)}">${simDelta(x)}</span></span>
+    <button class="stp" data-a="simStep" data-v="${esc(x.id)}" data-d="-1" aria-label="Baisser ${esc(x.n)}">−</button><input class="inp" id="a-${esc(x.id)}" data-sim="${esc(x.id)}" inputmode="decimal" autocomplete="off" aria-label="${esc(x.n)}, montant" value="${esc(amtStr(ui.adj[x.id] == null ? x.v : ui.adj[x.id]))}"><button class="stp" data-a="simStep" data-v="${esc(x.id)}" data-d="1" aria-label="Augmenter ${esc(x.n)}">+</button></div>`;
+  const grp = (g, t, p) => { const l = it.filter(x => x.g === g); return l.length ? `<section>${head(t)}<p class="mut sm" style="margin:-8px 0 4px">${p}</p>${l.map(row).join("")}</section>` : ""; };
+  return `<div class="field stick"><div class="in"><div class="top"><div class="row" style="gap:2px"><button class="ib" data-a="go" data-v="home" aria-label="Retour à l'accueil" style="margin-left:-12px">${icon("chevron-left")}</button><h1>Ajuster mes dépenses</h1></div></div><div id="sim-res">${simRes()}</div></div></div>
+    <div class="in"><div class="chips" style="padding-top:16px"><button class="chip" data-a="simCut">−10 % sur le courant</button><button class="chip" data-a="simReset">Remettre à zéro</button></div>
+    ${grp("vari", "Dépenses courantes", DB.settings.basis === "budget" ? "D'après tes enveloppes, une fois les récurrents déduits." : "D'après ton rythme moyen.")}${grp("fix", "Récurrents", "Le changement s'applique à partir de la prochaine échéance.")}${grp("save", "Épargne", "Baisser l'épargne remonte ton compte, mais tu mets moins de côté.")}
+    <section><button class="btn" id="sim-ok" data-a="simApply" ${on ? "" : "disabled"}>Appliquer à mon budget</button><p class="mut sm" style="margin-top:10px">Tant que tu n'appliques pas, rien ne change dans ton budget.</p></section></div>`;
+}
+function simSet(id, v, typing) {
+  const x = simItems().find(i => i.id === id); if (!x) return;
+  v = Core.r2(Math.max(0, v)); if (Math.abs(v - x.v) < .005) delete ui.adj[id]; else ui.adj[id] = v;
+  if (!typing) $("a-" + id).value = amtStr(v);
+  $("d-" + id).innerHTML = simDelta(x); $("sim-res").innerHTML = simRes(); $("sim-ok").disabled = !Object.keys(ui.adj).length;
+}
+function simApply() {
+  const snap = JSON.stringify(DB), it = simItems(), n = Object.keys(ui.adj).length, touched = new Set(); if (!n) return;
+  for (const id in ui.adj) if (id[0] === "r") { const r = DB.rec.find(r => r.id === id.slice(2)); if (r) { r.amount = ui.adj[id]; if (r.type === "expense") touched.add(r.cat); } }
+  DB.rec = DB.rec.filter(r => r.amount > 0);
+  if (ui.adj["s:new"] > 0) { E = { goal: DB.goals[0] ? DB.goals[0].id : null }; DB.rec.push({ id: Core.uid(), type: "save", cat: "save", goal: goalForSave(), label: "Épargne", amount: ui.adj["s:new"], freq: 1, day: 5, next: nextDay(5), end: null, auto: true }); }
+  expCats().forEach(k => {
+    const x = it.find(i => i.id === "v:" + k.id), v = ui.adj["v:" + k.id]; if (v == null && !(touched.has(k.id) && DB.budgets[k.id] && DB.settings.basis === "budget")) return;
+    const val = v == null ? (x ? x.v : 0) : v;
+    if (DB.settings.basis === "budget" && DB.budgets[k.id]) { const e = Core.r2(val + Core.fixedOf(DB, k.id)); if (e > 0) DB.budgets[k.id] = e; else { delete DB.budgets[k.id]; DB.est[k.id] = 0; } }
+    else DB.est[k.id] = val;
+  });
+  ui.adj = {}; save(); go("home"); toast(`${n} ajustement${n > 1 ? "s" : ""} appliqué${n > 1 ? "s" : ""}`, snap);
 }
 
 /* ============ ÉPARGNE ============ */
@@ -671,7 +747,10 @@ const A = {
   openMonth: v => { ui.month = v; ui.seg = "ops"; ui.q = ""; go("budget"); },
   serie: v => { ui.serie = v; re(); }, horizon: v => { ui.horizon = v; ui.pick = null; re(); }, past: () => { ui.past = !ui.past; re(); },
   pick: v => { if (ui.tab !== "forecast") { ui.pick = v; return go("forecast"); } ui.pick = ui.pick === v ? null : v; re(); },
-  wiReset: () => { ui.varPct = ui.extra = 0; re(); },
+  bm: d => { ui.bm = Core.addM(ui.bm, +d); re(); },
+  simStep: (id, el) => { const x = simItems().find(i => i.id === id), v = ui.adj[id] == null ? x.v : ui.adj[id]; simSet(id, v + stepOf(Math.max(x.v, v)) * +el.dataset.d); },
+  simCut: () => { simItems().filter(x => x.g === "vari").forEach(x => { ui.adj[x.id] = Math.round(x.v * .9); }); re(); },
+  simReset: () => { ui.adj = {}; re(); }, simApply,
   basis: v => { DB.settings.basis = v; save(); re(); },
   theme: v => { DB.settings.theme = v; save(); applyTheme(); re(); },
   planFor: m => openEntry({ date: m > curM() ? m + "-01" : m === curM() ? Core.addD(today(), 1) : today(), x: true }),
@@ -721,14 +800,10 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => {
   const i = e.target.id, v = e.target.value;
-  if (i === "e-amt") { E.fresh = false; setAmt(v.replace(".", ",").replace(/[^\d,]/g, "").replace(/(,\d{0,2}).*$/, "$1")); }
+  if (e.target.dataset.sim) simSet(e.target.dataset.sim, Core.parseAmount(v), true);
+  else if (i === "e-amt") { E.fresh = false; setAmt(v.replace(".", ",").replace(/[^\d,]/g, "").replace(/(,\d{0,2}).*$/, "$1")); }
   else if (i === "e-label") { E.label = v; if (!E.touched && E.type !== "save") { const c = Core.guessCat(DB, v, E.type); if (c && catOf(c).id === c) pickCat(c); } }
   else if (i === "q") { ui.q = v; $("ops").innerHTML = opsList(); }
-  else if (i === "wi-var" || i === "wi-ext") {
-    if (i === "wi-var") ui.varPct = +v; else ui.extra = +v;
-    $("wv").textContent = (ui.varPct > 0 ? "+" : ui.varPct < 0 ? "−" : "") + Math.abs(ui.varPct) + " %"; $("we").textContent = eurT(ui.extra);
-    $("wr").innerHTML = wiText(sim({ varPct: ui.varPct, extra: ui.extra }), sim()); draw();
-  }
   else if (i.startsWith("ci-")) { ui.ci = { m: Core.parseAmount($("ci-m").value), y: Core.parseAmount($("ci-y").value), r: Core.parseAmount($("ci-r").value) }; $("ci").innerHTML = ciHtml(); }
   else if (/^g-[tbmdj]$/.test(i)) { const b = document.querySelector("[data-a=saveGoal]"); goalHint(DB.goals.find(g => g.id === b.dataset.v)); }
   else if (i.startsWith("al-")) $("al-tot").innerHTML = eur(expCats().reduce((a, c) => a + Core.parseAmount($("al-" + c.id).value), 0));
@@ -737,7 +812,6 @@ document.addEventListener("change", e => {
   const i = e.target.id, v = e.target.value;
   if (i === "e-date") setDate(v); else if (i === "e-freq") { E.freq = +v; drawEntry(); } else if (i === "e-auto") E.auto = e.target.checked; else if (i === "e-end") E.end = v;
   else if (i === "e-x") { E.x = e.target.checked; E.xt = true; } else if (i === "s-cur") { DB.settings.currency = v; save(); re(); }
-  else if (i === "wi-var" || i === "wi-ext") re();
 });
 document.addEventListener("keydown", e => {
   if (!$("sheet").open || $("ask").open) return;

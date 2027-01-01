@@ -111,6 +111,25 @@ section>.row:first-child{margin-bottom:12px}
 .note .i{margin-top:1px}
 .empty{color:var(--mut);padding:8px 0 16px}
 
+/* Bilan et simulateur */
+.bil{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bil>div{background:var(--soft);border-radius:16px;padding:6px 12px 12px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.bil .num{font-size:30px}
+.bm{display:flex;align-items:center;justify-content:center;min-height:44px;width:100%}
+.bm .ib{width:36px}.bm .ib:first-child{margin-left:-8px}.bm .ib:last-child{margin-right:-8px}
+.bm b{flex:1;white-space:nowrap}
+.ib[disabled]{opacity:.25}
+.stick{position:sticky;top:0;z-index:20;padding-bottom:14px}
+.res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.res span{display:block;font-size:13px;white-space:nowrap}
+.res .num{display:block;font-size:22px;margin:2px 0}
+.res .low{color:#ffb3a3}
+.res .dl{color:var(--sun);font-weight:700}
+.adj{gap:6px;min-height:64px}
+.adj .inp{width:78px;text-align:center;padding:0 4px;min-height:44px}
+.stp{width:44px;height:44px;border-radius:12px;background:var(--soft2);font-size:24px;font-weight:650;display:grid;place-items:center;flex:none;touch-action:manipulation;user-select:none}
+.stp:active{filter:brightness(.92)}
+
 /* Graphiques et tableau */
 .bars text{font:600 12px Figtree,system-ui,sans-serif;fill:var(--mut)}
 .bars{display:block;width:100%}
@@ -125,11 +144,6 @@ tr.f td:first-child::after{content:"";display:inline-block;width:8px;height:8px;
 tr[data-a]{cursor:pointer}
 tr.on td{background:var(--soft)}
 tr.on td:first-child{box-shadow:-10px 0 0 var(--soft);border-radius:0} tr.on td:last-child{box-shadow:10px 0 0 var(--soft)}
-
-/* Curseurs */
-.sl{display:block;padding-block:8px}
-.sl span{display:flex;justify-content:space-between;font-size:15px}
-input[type=range]{width:100%;height:34px;accent-color:var(--brand);margin:0}
 
 /* ---------- Champs ---------- */
 .fl{display:block;margin-top:14px}
@@ -195,5 +209,6 @@ dialog{color:var(--ink)}
 .prose p{margin-top:8px;color:var(--mut);font-size:15px}
 .prose p b{color:var(--ink)}
 .risk{display:flex;height:12px;border-radius:5px;overflow:hidden;gap:2px;margin:8px 0 6px}
+@media(max-width:370px){.bil .num{font-size:25px}.res .num{font-size:19px}.res{gap:6px}.adj .inp{width:66px}}
 @media(max-width:350px){.num{font-size:28px}.num.xl{font-size:36px}.cats{grid-template-columns:repeat(4,minmax(0,1fr))}table{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

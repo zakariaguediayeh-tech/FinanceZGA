@@ -130,7 +130,7 @@ const Core = (() => {
     const free = db.tx.filter(t => t.type === type && !t.rec && !t.x && t.date <= today);
     cats.forEach(id => {
       const mine = free.filter(t => t.cat === id);
-      const fixed = db.rec.filter(r => r.type === type && r.cat === id).reduce((a, r) => a + r.amount / r.freq, 0);
+      const fixed = db.rec.filter(r => r.type === type && r.cat === id && !over(r)).reduce((a, r) => a + r.amount / r.freq, 0);
       const env = type === "expense" && db.budgets[id] ? Math.max(0, db.budgets[id] - fixed) : null;
       let habit = null;
       if (type === "income" && NO_HABIT.includes(id)) habit = 0;
@@ -166,11 +166,13 @@ const Core = (() => {
 
   /* ---------- Prévision jour par jour jusqu'à "end" (mois inclus) ----------
      opt = {today, end, expCats, incCats, varPct (en %), extra (épargne en plus par mois),
-            basis ("habit" : rythme moyen, "budget" : enveloppes ; par défaut, le réglage)} */
+            basis ("habit" : rythme moyen, "budget" : enveloppes ; par défaut, le réglage),
+            vari ({cat: montant} : dépenses courantes imposées, pour le simulateur)} */
   function simulate(db, opt) {
-    const { today, end, expCats, incCats, varPct = 0, extra = 0, basis = db.settings.basis } = opt;
+    const { today, end, expCats, incCats, varPct = 0, extra = 0, basis = db.settings.basis, vari = null } = opt;
     const cur = ymOf(today), last = atDay(end, 31), goals = new Set(db.goals.map(g => g.id));
     const exp = estimates(db, today, expCats, "expense", basis), inc = estimates(db, today, incCats, "income", basis);
+    if (vari) for (const c in vari) if (exp[c]) exp[c] = { ...exp[c], v: Math.max(0, vari[c]) };
     const days = {}; // date -> liste d'événements
     const add = (date, kind, amount, inSav) => (days[date] = days[date] || []).push({ kind, amount, inSav });
 
@@ -247,6 +249,13 @@ const Core = (() => {
       for (const key in a) a[key] = r2(a[key]);
       return { m, real: true, ...a, out: r2(a.fix + a.vari + a.plan), end: balanceAt(db, last), endSav: savingsAt(db, last) };
     });
+  }
+
+  /* Bilan d'une liste de mois : revenus − dépenses − épargne */
+  function bilan(rows) {
+    const o = { inc: 0, out: 0, sav: 0 };
+    rows.forEach(r => { o.inc += r.inc; o.out += r.out; o.sav += r.sav; });
+    return { inc: r2(o.inc), out: r2(o.out), sav: r2(o.sav), net: r2(o.inc - o.out - o.sav) };
   }
 
   /* Date d'atteinte d'un objectif au rythme des versements prévus */
@@ -346,6 +355,6 @@ const Core = (() => {
   }
   const parseAmount = s => { const n = parseFloat(str(s).replace(/[\s\u202f\u00a0]/g, "").replace(",", ".")); return Number.isFinite(n) ? r2(n) : 0; };
 
-  return { iso, ymOf, dim, addM, diffM, atDay, addD, range, isDate, uid, r2, norm, fix, effect, balanceAt, goalSaved, savingsAt, openFor, advance, over, occurrences, toTx, postDue, waiting, activeMonths, estimates, monthReal, spent, simulate, history, goalPlan, outliers, lateStart, fixedOf, suggestions, linkPast, guessCat, frequent, parseAmount };
+  return { iso, ymOf, dim, addM, diffM, atDay, addD, range, isDate, uid, r2, norm, fix, effect, balanceAt, goalSaved, savingsAt, openFor, advance, over, occurrences, toTx, postDue, waiting, activeMonths, estimates, monthReal, spent, simulate, history, bilan, goalPlan, outliers, lateStart, fixedOf, suggestions, linkPast, guessCat, frequent, parseAmount };
 })();
 if (typeof module !== "undefined") module.exports = Core;
