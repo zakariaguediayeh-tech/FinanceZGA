@@ -301,6 +301,20 @@ const Core = (() => {
     return n;
   }
 
+  /* Grosses dépenses ponctuelles qui tirent la moyenne vers le haut */
+  function outliers(db, today) {
+    const ms = activeMonths(db, today), free = db.tx.filter(t => t.type === "expense" && !t.rec && !t.x && ms.includes(ymOf(t.date)));
+    const avg = free.reduce((a, t) => a + t.amount, 0) / (ms.length || 1);
+    return free.filter(t => t.amount >= 100 && t.amount > avg * 0.25 && !db.nosug["x|" + t.id]).sort((a, b) => b.amount - a.amount).slice(0, 3);
+  }
+  /* Récurrents mensuels qui ne démarrent que le mois prochain, sans rien pour le mois en cours */
+  function lateStart(db, today) {
+    const cur = ymOf(today), nextM = addM(cur, 1);
+    return db.rec.filter(r => r.freq === 1 && ymOf(r.next) === nextM && !over(r) && !db.nosug["s|" + r.id + "|" + cur] && !db.tx.some(t => ymOf(t.date) === cur && t.type === r.type &&
+      (t.rec === r.id || (t.cat === r.cat && Math.abs(t.amount - r.amount) <= r.amount * 0.05))));
+  }
+  const fixedOf = (db, cat) => r2(db.rec.filter(r => r.type === "expense" && r.cat === cat && !over(r)).reduce((a, r) => a + r.amount / r.freq, 0));
+
   /* ---------- Saisie ---------- */
   const WORDS = {
     alim: "carrefour lidl auchan leclerc intermarche monoprix franprix aldi casino picard boulangerie courses marche superu u",
@@ -332,6 +346,6 @@ const Core = (() => {
   }
   const parseAmount = s => { const n = parseFloat(str(s).replace(/[\s\u202f\u00a0]/g, "").replace(",", ".")); return Number.isFinite(n) ? r2(n) : 0; };
 
-  return { iso, ymOf, dim, addM, diffM, atDay, addD, range, isDate, uid, r2, norm, fix, effect, balanceAt, goalSaved, savingsAt, openFor, advance, over, occurrences, toTx, postDue, waiting, activeMonths, estimates, monthReal, spent, simulate, history, goalPlan, suggestions, linkPast, guessCat, frequent, parseAmount };
+  return { iso, ymOf, dim, addM, diffM, atDay, addD, range, isDate, uid, r2, norm, fix, effect, balanceAt, goalSaved, savingsAt, openFor, advance, over, occurrences, toTx, postDue, waiting, activeMonths, estimates, monthReal, spent, simulate, history, goalPlan, outliers, lateStart, fixedOf, suggestions, linkPast, guessCat, frequent, parseAmount };
 })();
 if (typeof module !== "undefined") module.exports = Core;

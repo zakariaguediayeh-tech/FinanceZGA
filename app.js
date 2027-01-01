@@ -313,11 +313,11 @@ function segEnv(m, totB, fr) {
   const tv = list.reduce((a, x) => a + x.v, 0), inEnv = list.filter(x => x.b).reduce((a, x) => a + x.v, 0), max = Math.max(1, ...list.map(x => x.v));
   const top = totB ? `<div class="row sp" style="margin:0 0 6px"><span class="b">${eur(inEnv, { r: 1 })} <span class="mut">sur ${eur(totB, { r: 1 })} d'enveloppes</span></span><span class="b ${inEnv > totB ? "neg" : ""}">${Math.round(inEnv / totB * 100)} %</span></div><div class="bar"><i style="--c:${inEnv > totB ? "var(--bad)" : "var(--brand)"};width:${Math.min(100, inEnv / totB * 100)}%"></i></div>` : `<p class="mut">Fixe un plafond mensuel par catégorie. Il reste valable tous les mois, avec une alerte à 80 % et au dépassement.</p>`;
   const lines = list.map(x => {
-    const over = x.b && x.v > x.b, r = x.b ? x.v / x.b : 0, d = Core.r2(x.v - x.p);
+    const fx = Core.fixedOf(DB, x.k.id), over = x.b && x.v > x.b, r = x.b ? x.v / x.b : 0, d = Core.r2(x.v - x.p);
     const delta = m <= c && x.p > 0 && Math.abs(d) >= 1 ? `${d > 0 ? "+" : "−"}${eur(Math.abs(d), { r: 1 })} par rapport à ${mName(pm)}${same ? " à la même date" : ""}` : "";
     return `<button class="li" data-a="editBudget" data-v="${x.k.id}" style="align-items:flex-start;padding-block:13px">${tile(x.k)}<span class="grow"><span class="row sp" style="gap:8px"><span class="t">${esc(x.k.n)}</span><span class="b nw">${eur(x.v, { r: 1 })}${x.b ? `<span class="mut"> / ${eurT(x.b, { r: 1, nu: 1 })}</span>` : ""}</span></span>
       <span class="bar" style="margin:6px 0 5px"><i style="--c:${over ? "var(--bad)" : x.k.c};width:${x.b ? Math.min(100, r * 100) : x.v / max * 100}%"></i></span>
-      <span class="d" style="display:block">${x.b ? (over ? `<b class="neg">Dépassé de ${eur(x.v - x.b)}</b>` : `Reste ${eur(x.b - x.v)}`) : "Sans enveloppe"}${delta ? ". " + delta : ""}</span></span></button>`;
+      <span class="d" style="display:block">${x.b ? (over ? `<b class="neg">Dépassé de ${eur(x.v - x.b)}</b>` : `Reste ${eur(x.b - x.v)}`) : "Sans enveloppe"}${fx ? (x.b && fx > x.b + .5 ? `. <b class="neg">Tes récurrents font déjà ${eur(fx, { r: 1 })}</b>` : `. Récurrents : ${eur(fx, { r: 1 })} par mois`) : ""}${delta ? ". " + delta : ""}</span></span></button>`;
   }).join("");
   /* Comparaison avec le mois précédent */
   let cmp = "";
@@ -351,17 +351,26 @@ function viewForecast() {
     <div style="padding-top:14px"><span class="mut">${name} fin ${mLong(p.m)}${p.real ? "" : ", prévu"}</span>${p2 ? `<div class="duo" role="group" aria-label="Prévision de référence">${["habit", "budget"].map(b => `<button data-a="basis" data-v="${b}" aria-pressed="${b === DB.settings.basis}"><span><svg width="26" height="6" aria-hidden="true"><path d="M2 3H25" stroke="${LINE[b].c}" stroke-width="3" stroke-dasharray="${LINE[b].d}" stroke-linecap="${b === "habit" ? "round" : "butt"}"/></svg>${LINE[b].n}</span><b class="num m" style="color:${LINE[b].c}">${esc(eurT(v(b === DB.settings.basis ? p : p2), { r: 1 }))}</b></button>`).join("")}</div>` : `<div class="num xl m ${p.real ? "" : "p"}">${esc(eurT(v(p), { r: 1 }))}</div>`}</div></div>
     <div class="in" style="padding-inline:8px"><svg class="curve" data-curve data-h="210" role="img" aria-label="${name} : ${esc(eurT(v(p), { r: 1 }))} fin ${mLong(p.m)}"></svg></div></div>`;
   const low = DB.open == null ? `<button class="note" data-a="setBalance">${icon("wallet")}<span class="grow">Sans le solde de ton compte, la courbe part de zéro. Indiquer mon solde</span>${icon("chevron-right")}</button>`
+    : s.startBal < 0 ? `<div class="note bad">${icon("triangle-alert")}<span>Tu es à découvert aujourd'hui (${eur(s.startBal, { r: 1 })}). Le plus bas prévu est ${eur(s.low.v, { r: 1 })} ${dRel(s.low.date)}.</span></div>`
     : s.low.v < 0 ? `<div class="note bad">${icon("triangle-alert")}<span>Ton compte passerait à découvert : ${eur(s.low.v, { r: 1 })} ${dRel(s.low.date)}. Décale une dépense ou réduis l'épargne ce mois-là.</span></div>`
       : `<div class="note" style="background:var(--soft);color:var(--ink)">${icon("check")}<span>Pas de découvert prévu. Point le plus bas : ${eur(s.low.v, { r: 1 })} ${dRel(s.low.date)}.</span></div>`;
 
-  /* Écart entre les deux courbes */
-  let gap = "";
-  if (alt) {
-    const H = DB.settings.basis === "habit" ? s : alt, B = H === s ? alt : s, d = v(B.rows[B.rows.length - 1]) - v(H.rows[H.rows.length - 1]), sum = x => expCats().reduce((a, k) => a + x.exp[k.id].v, 0), hv = sum(H), bv = sum(B);
-    gap = `<p style="padding-top:14px">${Math.abs(d) < 5 ? (Core.activeMonths(DB, today()).length ? "Ton rythme moyen colle à ton budget : les deux courbes se superposent." : "Les deux courbes se superposent : sans un mois complet de saisie, ton rythme moyen n'est pas encore connu.")
-      : `En dépensant exactement ton budget, tu finirais ${mLong(horizon())} avec <b class="${d > 0 ? "pos" : "neg"}">${eur(Math.abs(d), { r: 1 })} de ${d > 0 ? "plus" : "moins"}</b> qu'à ton rythme moyen.`}</p>
-      <p class="mut sm" style="margin-top:4px">Dépenses courantes par mois : ${eur(hv, { r: 1 })} en moyenne, ${eur(bv, { r: 1 })} au budget. Tes récurrents s'ajoutent dans les deux cas. Touche un des deux montants en haut pour choisir celui que suit le reste de l'app.</p>`;
-  } else if (!Object.keys(DB.budgets).length) gap = `<button class="note" data-a="allBudgets" style="margin-top:8px">${icon("wallet")}<span class="grow">Définis tes enveloppes pour voir aussi la courbe de ton budget alloué</span>${icon("chevron-right")}</button>`;
+  /* Le calcul, ligne par ligne, du solde du jour au solde prévu */
+  const bud = DB.settings.basis === "budget", sumT = k => s.rows.reduce((a, r) => a + r.todo[k], 0), nm = Core.activeMonths(DB, today()).length;
+  const C = (l, d, x, c, act) => Math.abs(x) < .5 ? "" : `<${act ? `button data-a="${act[0]}" data-v="${act[1]}"` : "div"} class="li" style="min-height:54px"><span class="dot" style="--c:${c}"></span><span class="grow"><span class="t" style="display:block;white-space:normal">${l}</span><span class="d">${d}</span></span><span class="a">${eur(x, { r: 1, s: 1 })}</span></${act ? "button" : "div"}>`;
+  const recM = ty => DB.rec.filter(r => r.type === ty && !Core.over(r)).reduce((a, r) => a + r.amount / r.freq, 0), varM = expCats().reduce((a, k) => a + s.exp[k.id].v, 0) * (1 + ui.varPct / 100), incM = recM("income") + INCOME_CATS.reduce((a, k) => a + s.inc[k.id].v, 0), savM = recM("save") + ui.extra, left = incM - recM("expense") - varM - savM;
+  const perM = x => `${eur(x, { r: 1 })} par mois`;
+  const calc = `<section>${head(key === "end" ? "D'où vient ce chiffre" : "Ton compte, ligne par ligne")}
+    <div class="li" style="min-height:48px"><span class="grow b">Sur ton compte aujourd'hui</span><span class="a ${s.startBal < 0 ? "neg" : ""}">${eur(s.startBal, { r: 1 })}</span></div>
+    ${C("Revenus à venir", perM(incM), sumT("inc"), "var(--in)", ["openSeg", "rec"])}
+    ${C("Récurrents à venir", perM(recM("expense")), -sumT("fix"), "var(--brand)", ["openSeg", "rec"])}
+    ${C(bud ? "Reste de tes enveloppes" : "Dépenses courantes", bud ? `${perM(varM)}, une fois tes récurrents déduits` : `${perM(varM)}, ${nm === 1 ? "calculé sur un seul mois" : nm ? `moyenne de ${nm} mois` : "d'après tes enveloppes"}`, -sumT("vari"), "var(--out)", bud ? ["openSeg", "env"] : null)}
+    ${C("Dépenses déjà prévues", "datées dans le futur", -sumT("plan"), "#8d6ad8", ["openSeg", "ops"])}
+    ${C("Mis de côté", perM(savM), -sumT("sav"), "var(--sav)", ["go", "savings"])}
+    <div class="li" style="min-height:54px;border-top:2px solid var(--ink)"><span class="grow b">Fin ${mLong(horizon())}</span><span class="a ${s.endBal < 0 ? "neg" : ""}" style="font-size:20px">${eur(s.endBal, { r: 1 })}</span></div>
+    <p class="mut sm" style="margin-top:6px">Un mois normal, ${left >= 0 ? `il te reste ${eur(left, { r: 1 })}` : `il te manque ${eur(-left, { r: 1 })}`} une fois tout payé${savM > 0 ? " et l'épargne mise de côté" : ""}.${alt ? ` Touche « ${LINE[bud ? "habit" : "budget"].n} » en haut pour voir l'autre calcul.` : ""}</p></section>`;
+  let gap = Object.keys(DB.budgets).length ? "" : `<button class="note" data-a="allBudgets" style="margin-top:12px">${icon("wallet")}<span class="grow">Définis tes enveloppes pour voir aussi la courbe de ton budget alloué</span>${icon("chevron-right")}</button>`;
+  gap += Core.outliers(DB, today()).map(t => `<div class="note" style="margin-top:12px;flex-wrap:wrap">${icon("lightbulb")}<span class="grow">${esc(txTitle(t))}, ${eur(t.amount)} : une dépense unique ? ${nm === 1 ? "Elle est comptée tous les mois dans ton rythme moyen." : "Elle gonfle ton rythme moyen."}</span><span class="acts" style="width:100%"><button class="btn t" data-a="outYes" data-v="${esc(t.id)}">Oui, unique</button><button class="btn g t" data-a="outNo" data-v="${esc(t.id)}">Non, habituelle</button></span></div>`).join("");
 
   const det = ui.pick ? p : s.rows[0], L = (l, x, c) => Math.abs(x) >= .5 ? `<div class="li" style="min-height:44px;padding:4px 0"><span class="dot" style="--c:${c}"></span><span class="grow">${l}</span><span class="a">${eur(x, { r: 1, s: 1 })}</span></div>` : "";
   const detail = `<section>${head(cap(mLong(det.m)), link("openMonth", det.m, "Opérations"))}${L("Revenus", det.inc, "var(--in)")}${L("Charges fixes", -det.fix, "var(--brand)")}${L(det.real ? "Dépenses courantes" : "Dépenses courantes estimées", -det.vari, "var(--out)")}${L("Exceptionnel et prévu", -det.plan, "#8d6ad8")}${L("Mis de côté", -det.sav, "var(--sav)")}
@@ -386,7 +395,18 @@ function viewForecast() {
     <div class="lg" style="margin-bottom:8px"><span><i class="dot" style="--c:var(--in)"></i>Entrées</span><span><i class="dot" style="--c:var(--out)"></i>Sorties</span><span><i class="dot" style="--c:var(--sun);border-radius:50%"></i>Prévu (barres claires)</span></div>
     <svg class="bars" data-bars role="img" aria-label="Entrées et sorties par mois, détaillées dans le tableau"></svg>
     <table style="margin-top:8px"><thead><tr><th>Mois</th><th>Entrées</th><th>Sorties</th><th>Épargne</th><th>Solde</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.real ? "" : "f"} ${r.m === ui.pick ? "on" : ""}" data-a="pick" data-v="${r.m}"><td>${cap(mShort(r.m))}${r.m.slice(0, 4) !== today().slice(0, 4) ? " " + r.m.slice(2, 4) : ""}</td>${[r.inc, r.out, r.sav, r.end].map((x, i) => `<td class="${i === 3 && x < 0 ? "neg" : ""}"><span class="m">${esc(eurT(x, { r: 1, nu: 1 }))}</span></td>`).join("")}</tr>`).join("")}</tbody></table></section>`;
-  return field + `<div class="in"><div style="padding:16px 0 4px">${seg("seg", "horizon", [["year", "Jusqu'à fin " + today().slice(0, 4)], ["12", "12 mois glissants"]], ui.horizon)}</div>${gap}<div style="padding-top:12px">${low}</div>${detail}${wi}${tab}${hyp}</div>`;
+  return field + `<div class="in"><div style="padding:16px 0 4px">${seg("seg", "horizon", [["year", "Jusqu'à fin " + today().slice(0, 4)], ["12", "12 mois glissants"]], ui.horizon)}</div><div style="padding-top:12px">${low}</div>${lateNote()}${gap}${calc}${detail}${wi}${tab}${hyp}</div>`;
+}
+/* Récurrents oubliés ce mois-ci */
+function lateNote() {
+  const l = Core.lateStart(DB, today()); if (!l.length) return "";
+  const a = mName(curM()), b = mName(Core.addM(curM(), 1));
+  return `<button class="note" data-a="late" style="margin-top:8px">${icon("calendar-clock")}<span class="grow">${l.length === 1 ? "1 récurrent ne commence" : l.length + " récurrents ne commencent"} qu'en ${b} : ${a} est donc incomplet. Vérifier</span>${icon("chevron-right")}</button>`;
+}
+function sheetLate() {
+  const l = Core.lateStart(DB, today()), t = today(), m = curM();
+  openSheet(`À compter aussi en ${mName(m)} ?`, `<p class="mut">Coche ce que tu paies encore ce mois-ci. Laisse décoché ce qui est déjà payé, ou qui commence vraiment en ${mName(Core.addM(m, 1))}.</p>
+    ${l.map(r => { const d = Core.atDay(m, r.day); return `<label class="li">${tile(r.type === "save" ? SAVE_CAT : catOf(r.cat))}<span class="grow"><span class="t" style="display:block">${esc(r.label || catOf(r.cat).n)}</span><span class="d">${d <= t ? "sera enregistré comme payé " + dRel(d) : "prévu " + dRel(d)}</span></span><span class="a">${eur(r.amount)}</span><input type="checkbox" data-late="${esc(r.id)}" ${r.type === "expense" && d > t ? "checked" : ""} style="width:24px;height:24px;accent-color:var(--brand);flex:none"></label>`; }).join("")}`, `<button class="btn" data-a="saveLate">Valider</button>`);
 }
 function wiText(s, b) {
   if (!ui.varPct && !ui.extra) return `<span class="mut">Bouge un curseur pour voir l'effet sur la fin ${esc(de("année"))}.</span>`;
@@ -496,7 +516,7 @@ function drawEntry() {
   <div class="pad">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button type="button" tabindex="-1" data-a="key" data-v="${k}" aria-label="${k === "⌫" ? "Effacer" : k === "," ? "virgule" : k}">${k === "⌫" ? icon("delete") : k}</button>`).join("")}</div>
   <div class="sf">${E.id ? `<button class="btn d sq" data-a="eDel" aria-label="Supprimer">${icon("trash-2")}</button>` : ""}${E.confirm ? `<button class="btn g" data-a="eSkip">Pas cette fois</button>` : ""}<button class="btn" data-a="eSave">${E.id ? "Enregistrer" : E.confirm ? "Confirmer" : "Ajouter"}</button>${!edit && !E.confirm ? `<button class="btn g" data-a="eSave" data-v="more">Ajouter et continuer</button>` : ""}</div>`;
 }
-const entryHint = () => E.mode === "tx" && !E.freq && E.date > today() ? `<p class="sm" style="margin-top:8px"><span class="prev">prévu</span> Comptée dans la prévision ${esc(de(mLong(Core.ymOf(E.date))))}.</p>` : "";
+const entryHint = () => E.mode === "rec" && !E.id && Core.ymOf(E.date) > curM() ? `<p class="sm" style="margin-top:8px"><span class="prev">attention</span> Compté à partir ${esc(de(mLong(Core.ymOf(E.date))))}, pas en ${mName(curM())}.</p>` : E.mode === "tx" && !E.freq && E.date > today() ? `<p class="sm" style="margin-top:8px"><span class="prev">prévu</span> Comptée dans la prévision ${esc(de(mLong(Core.ymOf(E.date))))}.</p>` : "";
 function setAmt(v) { E.amt = v; const i = $("e-amt"); if (i.value !== v) i.value = v; i.style.width = Math.max(1, v.length) + "ch"; if ($("err")) $("err").textContent = ""; }
 function pressKey(k) {
   let v = E.fresh ? "" : E.amt; E.fresh = false;
@@ -638,6 +658,7 @@ $("importFile").onchange = async e => {
 
 /* ============ ACTIONS ============ */
 const go = t => { ui.tab = t; render(); scrollTo(0, 0); };
+const nextDay = d => { const x = Core.atDay(curM(), d); return x > today() ? x : Core.atDay(Core.addM(curM(), 1), d); };
 const re = () => { const y = scrollY; render(); scrollTo(0, y); };
 const A = {
   go, close: closeSheet,
@@ -658,7 +679,7 @@ const A = {
   editTx: id => { const t = DB.tx.find(x => x.id === id); if (t) openEntry({ id, type: t.type, amt: amtStr(t.amount), cat: t.cat, goal: t.goal, neg: t.amount < 0, label: t.label, date: t.date, x: !!t.x, xt: true, rec: t.rec, fresh: true }); },
   editRec: id => { const r = DB.rec.find(x => x.id === id); if (r) openEntry({ mode: "rec", id, type: r.type, amt: amtStr(r.amount), cat: r.cat, goal: r.goal, label: r.label, date: r.next, date0: r.next, freq: r.freq, auto: r.auto, end: r.end, fresh: true }); },
   newRec: () => openEntry({ mode: "rec", freq: 1, date: Core.atDay(Core.addM(curM(), 1), 1) }),
-  tpl: i => { const x = TEMPLATES[i]; openEntry({ mode: "rec", freq: 1, ...x, label: x.type === "save" ? "" : x.label, touched: true, date: Core.atDay(x.type === "income" ? curM() : Core.addM(curM(), 1), x.type === "income" ? 28 : 5) }); },
+  tpl: i => { const x = TEMPLATES[i]; openEntry({ mode: "rec", freq: 1, ...x, label: x.type === "save" ? "" : x.label, touched: true, date: nextDay(x.type === "income" ? 28 : 5) }); },
   confirm: id => { const r = DB.rec.find(x => x.id === id); if (r) openEntry({ confirm: id, type: r.type, amt: amtStr(r.amount), cat: r.cat, goal: r.goal, label: r.label, date: r.next, touched: true, fresh: true }); },
   sugYes: i => { const s = Core.suggestions(DB, today())[i], snap = JSON.stringify(DB); if (!s) return; const r = { id: Core.uid(), type: s.type, cat: s.cat, label: s.label, amount: s.amount, freq: 1, day: s.day, next: s.next, end: null, auto: true }; DB.rec.push(r); Core.linkPast(DB, r); save(); re(); toast(`Récurrent ajouté, prochaine échéance ${dRel(s.next)}`, snap); },
   sugNo: i => { const s = Core.suggestions(DB, today())[i]; if (s) { DB.nosug[s.key] = 1; save(); re(); } },
@@ -671,6 +692,10 @@ const A = {
   eSave: v => saveEntry(v === "more"),
   eSkip: () => { const r = DB.rec.find(x => x.id === E.confirm), snap = JSON.stringify(DB); if (r) Core.advance(r); save(); closeSheet(); render(); toast("Échéance ignorée", snap); },
   eDel: () => { const snap = JSON.stringify(DB); if (E.mode === "rec") DB.rec = DB.rec.filter(r => r.id !== E.id); else DB.tx = DB.tx.filter(t => t.id !== E.id); save(); closeSheet(); re(); toast(E.mode === "rec" ? "Récurrent supprimé, l'historique est gardé" : "Opération supprimée", snap); },
+  late: sheetLate,
+  saveLate: () => { const snap = JSON.stringify(DB), m = curM(); let n = 0; document.querySelectorAll("[data-late]").forEach(c => { const r = DB.rec.find(x => x.id === c.dataset.late); if (!r) return; if (c.checked) { r.next = Core.atDay(m, r.day); n++; } else DB.nosug["s|" + r.id + "|" + m] = 1; }); Core.postDue(DB, today()); save(); closeSheet(); re(); toast(n ? `${n} récurrent${n > 1 ? "s" : ""} ajouté${n > 1 ? "s" : ""} en ${mName(m)}` : "C'est noté", snap); },
+  outYes: id => { const t = DB.tx.find(x => x.id === id), snap = JSON.stringify(DB); if (t) { t.x = 1; save(); re(); toast("Dépense unique : sortie du rythme moyen", snap); } },
+  outNo: id => { DB.nosug["x|" + id] = 1; save(); re(); },
   eNewCat: () => { catBack = { ...E }; sheetCat(); },
 
   setBalance: sheetBalance,

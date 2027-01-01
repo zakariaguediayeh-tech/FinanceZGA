@@ -32,4 +32,4 @@ Clé `mesfinances_v3` du stockage local. Au premier lancement, les données v2 (
 ## Déploiement (GitHub Pages)
 
 Déposer tous les fichiers à la racine du dépôt, puis Settings > Pages > Source : main / root.
-À chaque nouvelle version, changer le nom du cache (`financezga-v3-1`) dans `sw.js`.
+À chaque nouvelle version, changer le nom du cache (`financezga-v3-2`) dans `sw.js`.
