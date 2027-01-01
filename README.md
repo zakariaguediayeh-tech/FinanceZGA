@@ -1,35 +1,35 @@
-# Mes Finances v2 — Gestion budgétaire personnelle
+# Mes Finances v3
 
-PWA de gestion financière : suivi dépenses/revenus, historique mensuel complet avec
-navigation entre les mois, graphes de comparaison (revenus vs dépenses sur 12 mois),
-budgets par catégorie mémorisés avec alertes, objectifs d'épargne, page Paramètres
-(allocation du budget, thème clair/sombre, devise, sauvegarde/restauration),
-et section investissement éducative. Données stockées localement, fonctionne hors-ligne.
+Application web (PWA) de budget personnel. Données stockées uniquement sur l'appareil, fonctionne hors ligne, aucune dépendance.
 
-## Nouveautés v2
+## Écrans
 
-- **Navigation entre les mois** : flèches ‹ › dans l'en-tête pour consulter les
-  dépenses, revenus et budgets de n'importe quel mois passé.
-- **Comparaison mensuelle** : carte « Comparaison avec le mois précédent »
-  (revenus, dépenses, solde, plus grandes variations par catégorie).
-- **Graphe 12 mois** : revenus et dépenses côte à côte ; appuie sur un mois pour l'ouvrir.
-- **Allocation du budget mémorisée** : saisie une fois (onglet Budgets ou ⚙️ Paramètres),
-  conservée pour tous les mois jusqu'à modification.
-- **Page ⚙️ Paramètres** : allocation du budget, thème sombre/clair, devise,
-  export/import de sauvegarde (.json), export CSV, réinitialisation.
-- **Modification des transactions** : appuie sur une transaction pour la modifier ou la supprimer.
-- **Recherche** dans les transactions.
-- **Stockage persistant** demandé au navigateur (protège les données contre l'effacement automatique).
-- Corrections : lien manifest réparé (`manifestt.json` → `manifest.json`),
-  service worker réécrit (les mises à jour de l'app arrivent maintenant automatiquement).
+- **Accueil** : solde du jour, solde prévu fin décembre, montant disponible jusqu'au prochain revenu, alertes, échéances à venir.
+- **Budget** : opérations (avec recherche), enveloppes mensuelles par catégorie, opérations récurrentes. Les mois futurs sont consultables.
+- **Prévisions** : courbe du compte et de l'épargne jusqu'à fin décembre (ou 12 mois glissants), point le plus bas, curseurs « Et si… », détail mois par mois.
+- **Épargne** : objectifs avec versement automatique et date d'atteinte, coussin de sécurité, répartition 50/30/20, simulateur, guide.
+
+## Comment la prévision est calculée
+
+Solde du jour + revenus et charges récurrents + opérations datées dans le futur − dépenses courantes estimées − épargne prévue, jour par jour.
+
+Les dépenses courantes sont la moyenne des 6 derniers mois saisis au plus, sans les récurrents ni l'exceptionnel. Elles peuvent aussi suivre les enveloppes, ou être fixées à la main par catégorie.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `index.html`, `style.css` | structure et apparence |
+| `core.js` | calculs (dates, migration, échéances, prévision), sans accès à l'écran |
+| `app.js` | écrans et saisie |
+| `icons.js`, `figtree.woff2` | icônes Lucide (ISC), police Figtree (OFL) |
+| `sw.js`, `manifest.json` | hors ligne et installation |
+
+## Données
+
+Clé `mesfinances_v3` du stockage local. Au premier lancement, les données v2 (ou v1) sont copiées vers ce format ; l'ancienne clé n'est jamais modifiée.
 
 ## Déploiement (GitHub Pages)
 
-1. Uploader TOUS les fichiers de ce dossier À LA RACINE du repo (pas dans un sous-dossier)
-2. **Supprimer l'ancien fichier `manifestt.json`** (remplacé par `manifest.json`)
-3. Settings > Pages > Source: main / root > Save
-4. URL : <https://USER.github.io/REPO/>
-5. Coller l'URL dans pwabuilder.com pour générer l'APK
-
-Les données existantes des utilisateurs sont conservées : l'app migre automatiquement
-l'ancien stockage (v1) vers le nouveau format.
+Déposer tous les fichiers à la racine du dépôt, puis Settings > Pages > Source : main / root.
+À chaque nouvelle version, changer le nom du cache (`financezga-v3`) dans `sw.js`.
