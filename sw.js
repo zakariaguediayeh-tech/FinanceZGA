@@ -1,5 +1,5 @@
 /* Service worker v3 : hors-ligne + mises à jour automatiques */
-const C = "financezga-v3-3";
+const C = "financezga-v3-4";
 const A = ["./", "index.html", "style.css", "icons.js", "core.js", "app.js", "figtree.woff2", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

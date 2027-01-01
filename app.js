@@ -245,6 +245,7 @@ function viewHome() {
     const b = DB.budgets[k.id], v = b ? Core.spent(DB, c, k.id, t) : 0; if (!b || v < b * .8) return;
     notes.push(`<button class="note ${v > b ? "bad" : ""}" data-a="openSeg" data-v="env">${icon("triangle-alert")}<span class="grow">${esc(k.n)} : ${v > b ? `enveloppe dépassée de ${eur(v - b)}` : `il reste ${eur(b - v)} sur ${eur(b)}`}</span>${icon("chevron-right")}</button>`);
   });
+  const dbl = doubleNotes();
   const age = DB.settings.lastExport ? (new Date(t) - new Date(DB.settings.lastExport)) / 864e5 : 999;
   if (!PREVIEW && DB.tx.length > 40 && age > 45) notes.push(`<button class="note" data-a="exportJSON">${icon("download")}<span class="grow">Aucune sauvegarde récente. Exporter tes données maintenant</span>${icon("chevron-right")}</button>`);
 
@@ -261,7 +262,7 @@ function viewHome() {
   const recent = `<section>${head("Dernières opérations", last.length ? link("openSeg", "ops", "Tout voir") : "")}
     ${last.length ? last.map(x => txLine(x, true)).join("") : `<p class="empty">Rien pour l'instant. Ajoute ta première dépense avec le bouton +.</p>`}</section>`;
   const demo = PREVIEW ? `<section><div class="row sp"><span class="mut sm grow">Aperçu avec des données d'exemple. Rien ici ne vient de ton téléphone.</span><button class="btn g t" data-a="wipe">Repartir de zéro</button></div></section>` : "";
-  return hero + `<div class="in">${notes.length ? `<div style="padding-top:18px">${notes.slice(0, 4).join("")}</div>` : ""}${setup}${month}${suggestBlock()}${coming}${recent}${demo}</div>`;
+  return hero + `<div class="in">${notes.length || dbl ? `<div style="padding-top:18px">${dbl}${notes.slice(0, 4).join("")}</div>` : ""}${setup}${month}${suggestBlock()}${coming}${recent}${demo}</div>`;
 }
 function suggestBlock() {
   const l = Core.suggestions(DB, today()); if (!l.length) return "";
@@ -385,7 +386,15 @@ function viewForecast() {
     <div class="lg" style="margin-bottom:8px"><span><i class="dot" style="--c:var(--in)"></i>Entrées</span><span><i class="dot" style="--c:var(--out)"></i>Sorties</span><span><i class="dot" style="--c:var(--sun);border-radius:50%"></i>Prévu (barres claires)</span></div>
     <svg class="bars" data-bars role="img" aria-label="Entrées et sorties par mois, détaillées dans le tableau"></svg>
     <table style="margin-top:8px"><thead><tr><th>Mois</th><th>Entrées</th><th>Sorties</th><th>Épargne</th><th>Solde</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.real ? "" : "f"} ${r.m === ui.pick ? "on" : ""}" data-a="pick" data-v="${r.m}"><td>${cap(mShort(r.m))}${r.m.slice(0, 4) !== today().slice(0, 4) ? " " + r.m.slice(2, 4) : ""}</td>${[r.inc, r.out, r.sav, r.end].map((x, i) => `<td class="${i === 3 && x < 0 ? "neg" : ""}"><span class="m">${esc(eurT(x, { r: 1, nu: 1 }))}</span></td>`).join("")}</tr>`).join("")}</tbody></table></section>`;
-  return field + `<div class="in"><div style="padding:16px 0 4px">${seg("seg", "horizon", [["year", "Jusqu'à fin " + today().slice(0, 4)], ["12", "12 mois glissants"]], ui.horizon)}</div><div style="padding-top:12px">${low}</div>${lateNote()}${gap}${calc}${detail}${wi}${tab}${hyp}</div>`;
+  return field + `<div class="in"><div style="padding:16px 0 4px">${seg("seg", "horizon", [["year", "Jusqu'à fin " + today().slice(0, 4)], ["12", "12 mois glissants"]], ui.horizon)}</div><div style="padding-top:12px">${low}${doubleNotes()}</div>${lateNote()}${gap}${calc}${detail}${wi}${tab}${hyp}</div>`;
+}
+/* Récurrents comptés plusieurs fois ce mois-ci */
+function doubleNotes() {
+  const t = today();
+  return Core.doubles(DB, t).map((x, n) => {
+    const g = DB.goals.find(g => g.id === x.r.goal), name = x.r.label || (g ? g.name : catOf(x.r.cat).n);
+    return `<div class="note bad" style="flex-wrap:wrap">${icon("repeat")}<span class="grow">${esc(name)}, ${eur(x.r.amount)} : compté ${x.items.length} fois en ${mName(curM())}. Laquelle garder ?</span><span class="acts" style="width:100%">${x.items.map((d, i) => `<button class="btn g t" data-a="dblKeep" data-v="${n}" data-i="${i}">${d.date <= t ? "Payé" : "Prévu"} ${dRel(d.date).replace("le ", "le ")}</button>`).join("")}<button class="btn g t" data-a="dblOk" data-v="${esc(x.r.id)}">Les ${x.items.length}</button></span></div>`;
+  }).join("");
 }
 /* Récurrents oubliés ce mois-ci */
 function lateNote() {
@@ -621,6 +630,7 @@ function saveEntry(more) {
   const label = E.label.trim(), isSave = E.type === "save", goal = isSave ? goalForSave() : undefined, cat = isSave ? "save" : E.cat;
   if (isSave && E.neg && E.mode === "tx") { const g = DB.goals.find(g => g.id === goal), old = E.id ? DB.tx.find(x => x.id === E.id) : null, av = Core.goalSaved(DB, g) - (old && old.goal === goal ? old.amount : 0); if (amount > av + .005) return err(`Il n'y a que ${eurT(av)} sur « ${g.name} ».`); }
   let msg;
+  if (isSave && E.neg && E.mode === "tx" && E.freq) return err("Un retrait ne peut pas se répéter. Choisis « Une seule fois ».");
   if (E.mode === "rec" || E.freq) {
     if (E.end && E.end < E.date) return err("La date de fin est avant la première échéance.");
     const old = E.mode === "rec" && E.id ? DB.rec.find(r => r.id === E.id) : null;
@@ -773,6 +783,8 @@ const A = {
   eDel: () => { const snap = JSON.stringify(DB); if (E.mode === "rec") DB.rec = DB.rec.filter(r => r.id !== E.id); else DB.tx = DB.tx.filter(t => t.id !== E.id); save(); closeSheet(); re(); toast(E.mode === "rec" ? "Récurrent supprimé, l'historique est gardé" : "Opération supprimée", snap); },
   late: sheetLate,
   saveLate: () => { const snap = JSON.stringify(DB), m = curM(); let n = 0; document.querySelectorAll("[data-late]").forEach(c => { const r = DB.rec.find(x => x.id === c.dataset.late); if (!r) return; if (c.checked) { r.next = Core.atDay(m, r.day); n++; } else DB.nosug["s|" + r.id + "|" + m] = 1; }); Core.postDue(DB, today()); save(); closeSheet(); re(); toast(n ? `${n} récurrent${n > 1 ? "s" : ""} ajouté${n > 1 ? "s" : ""} en ${mName(m)}` : "C'est noté", snap); },
+  dblKeep: (n, el) => { const x = Core.doubles(DB, today())[n], snap = JSON.stringify(DB); if (!x) return; Core.keepOne(DB, x, +el.dataset.i); save(); re(); toast("Compté une seule fois. Vérifie le solde du compte", snap); },
+  dblOk: id => { DB.nosug["d|" + id + "|" + curM()] = 1; save(); re(); },
   outYes: id => { const t = DB.tx.find(x => x.id === id), snap = JSON.stringify(DB); if (t) { t.x = 1; save(); re(); toast("Dépense unique : sortie du rythme moyen", snap); } },
   outNo: id => { DB.nosug["x|" + id] = 1; save(); re(); },
   eNewCat: () => { catBack = { ...E }; sheetCat(); },

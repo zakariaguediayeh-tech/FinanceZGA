@@ -60,6 +60,8 @@ const Core = (() => {
       day: Math.min(31, Math.max(1, num(r.day) || 1)), next: str(r.next).slice(0, 10),
       end: isDate(str(r.end)) ? r.end : null, auto: r.auto !== false
     })).filter(r => isDate(r.next) && r.amount > 0);
+    /* Réparation : un retrait répété était enregistré comme un versement, avec un libellé « Retrait » trompeur */
+    out.rec.forEach(r => { if (r.type === "save" && /^Retrait : /.test(r.label)) { out.tx.forEach(t => { if (t.rec === r.id && t.amount > 0 && t.label === r.label) t.label = ""; }); r.label = ""; } });
     out.cats = (Array.isArray(d.cats) ? d.cats : []).map(c => ({ id: str(c.id) || "c" + uid(), n: str(c.n) || "Catégorie", i: str(c.i) || "package", k: +c.k || 0 }));
     out.est = {};
     for (const [k, v] of Object.entries(d.est || {})) if (v !== null && num(v) >= 0) out.est[k] = num(v);
@@ -322,6 +324,23 @@ const Core = (() => {
     return db.rec.filter(r => r.freq === 1 && ymOf(r.next) === nextM && !over(r) && !db.nosug["s|" + r.id + "|" + cur] && !db.tx.some(t => ymOf(t.date) === cur && t.type === r.type &&
       (t.rec === r.id || (t.cat === r.cat && Math.abs(t.amount - r.amount) <= r.amount * 0.05))));
   }
+  /* Récurrents mensuels comptés plusieurs fois dans le mois en cours : [{r, dates, tx}] */
+  function doubles(db, today) {
+    const cur = ymOf(today), last = atDay(cur, 31), out = [], seen = new Set();
+    db.rec.forEach(r => {
+      if (r.freq !== 1 || over(r) || db.nosug["d|" + r.id + "|" + cur]) return;
+      const tx = db.tx.filter(t => !seen.has(t.id) && ymOf(t.date) === cur && t.type === r.type && (t.rec === r.id || (r.type === "save" && t.goal === r.goal && t.amount === r.amount)));
+      const items = [...tx.map(t => ({ date: t.date, id: t.id })), ...occurrences(r, r.next, last).filter(d => ymOf(d) === cur).map(d => ({ date: d, id: null }))].sort((a, b) => a.date < b.date ? -1 : 1);
+      if (items.length > 1) { tx.forEach(t => seen.add(t.id)); out.push({ r, items }); }
+    });
+    return out;
+  }
+  /* Ne garde que l'échéance choisie (index dans items) */
+  function keepOne(db, dbl, i) {
+    const cur = ymOf(dbl.items[0].date);
+    dbl.items.forEach((x, j) => { if (j === i) return; if (x.id) db.tx = db.tx.filter(t => t.id !== x.id); });
+    if (dbl.items[i].id) { const r = db.rec.find(r => r.id === dbl.r.id); while (r && ymOf(r.next) <= cur) advance(r); }
+  }
   const fixedOf = (db, cat) => r2(db.rec.filter(r => r.type === "expense" && r.cat === cat && !over(r)).reduce((a, r) => a + r.amount / r.freq, 0));
 
   /* ---------- Saisie ---------- */
@@ -355,6 +374,6 @@ const Core = (() => {
   }
   const parseAmount = s => { const n = parseFloat(str(s).replace(/[\s\u202f\u00a0]/g, "").replace(",", ".")); return Number.isFinite(n) ? r2(n) : 0; };
 
-  return { iso, ymOf, dim, addM, diffM, atDay, addD, range, isDate, uid, r2, norm, fix, effect, balanceAt, goalSaved, savingsAt, openFor, advance, over, occurrences, toTx, postDue, waiting, activeMonths, estimates, monthReal, spent, simulate, history, bilan, goalPlan, outliers, lateStart, fixedOf, suggestions, linkPast, guessCat, frequent, parseAmount };
+  return { iso, ymOf, dim, addM, diffM, atDay, addD, range, isDate, uid, r2, norm, fix, effect, balanceAt, goalSaved, savingsAt, openFor, advance, over, occurrences, toTx, postDue, waiting, activeMonths, estimates, monthReal, spent, simulate, history, bilan, goalPlan, outliers, lateStart, doubles, keepOne, fixedOf, suggestions, linkPast, guessCat, frequent, parseAmount };
 })();
 if (typeof module !== "undefined") module.exports = Core;
