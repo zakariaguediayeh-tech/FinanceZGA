@@ -125,7 +125,7 @@ const Core = (() => {
 
   const NO_HABIT = ["cadeau", "autre_in"]; // revenus imprévisibles
   /* Estimation mensuelle hors récurrents : {cat: {v, src}} */
-  function estimates(db, today, cats, type) {
+  function estimates(db, today, cats, type, basis = db.settings.basis) {
     const months = activeMonths(db, today), cur = ymOf(today), out = {};
     const free = db.tx.filter(t => t.type === type && !t.rec && !t.x && t.date <= today);
     cats.forEach(id => {
@@ -139,9 +139,9 @@ const Core = (() => {
       else if (+today.slice(8) >= 10) { const s = mine.filter(t => ymOf(t.date) === cur).reduce((a, t) => a + t.amount, 0); if (s) habit = s / +today.slice(8) * dim(cur); }
       const last = mine.reduce((a, t) => t.date > a ? t.date : a, "");
       let v, src;
-      if (db.est[id] != null) { v = db.est[id]; src = "manuel"; }
-      else if (db.settings.basis === "budget" && env != null) { v = env; src = "enveloppe"; }
-      else if (habit != null && (habit > 0 || env == null)) { v = habit; src = "habitude"; }
+      if (basis === "budget" && env != null) { v = env; src = "enveloppe"; }
+      else if (db.est[id] != null) { v = db.est[id]; src = "manuel"; }
+      else if (habit != null) { v = habit; src = "habitude"; }
       else if (env != null) { v = env; src = "enveloppe"; }
       else { v = 0; src = "habitude"; }
       out[id] = { v: r2(v), src, day: last ? +last.slice(8) : 1 };
@@ -165,11 +165,12 @@ const Core = (() => {
   const spent = (db, m, cat, upto) => r2(db.tx.reduce((a, t) => t.type === "expense" && t.cat === cat && ymOf(t.date) === m && (!upto || t.date <= upto) ? a + t.amount : a, 0));
 
   /* ---------- Prévision jour par jour jusqu'à "end" (mois inclus) ----------
-     opt = {today, end, expCats, incCats, varPct (en %), extra (épargne en plus par mois)} */
+     opt = {today, end, expCats, incCats, varPct (en %), extra (épargne en plus par mois),
+            basis ("habit" : rythme moyen, "budget" : enveloppes ; par défaut, le réglage)} */
   function simulate(db, opt) {
-    const { today, end, expCats, incCats, varPct = 0, extra = 0 } = opt;
+    const { today, end, expCats, incCats, varPct = 0, extra = 0, basis = db.settings.basis } = opt;
     const cur = ymOf(today), last = atDay(end, 31), goals = new Set(db.goals.map(g => g.id));
-    const exp = estimates(db, today, expCats, "expense"), inc = estimates(db, today, incCats, "income");
+    const exp = estimates(db, today, expCats, "expense", basis), inc = estimates(db, today, incCats, "income", basis);
     const days = {}; // date -> liste d'événements
     const add = (date, kind, amount, inSav) => (days[date] = days[date] || []).push({ kind, amount, inSav });
 
@@ -180,7 +181,7 @@ const Core = (() => {
     db.rec.forEach(r => occurrences(r, today, last).forEach(d =>
       add(d, r.type === "income" ? "inc" : r.type === "save" ? "sav" : "fix", r.amount, goals.has(r.goal))));
 
-    const k = 1 + varPct / 100, byEnv = db.settings.basis === "budget";
+    const k = 1 + varPct / 100, byEnv = basis === "budget";
     const months = range(cur, end);
     months.forEach(m => {
       const n = dim(m), from = m === cur ? +today.slice(8) + 1 : 1, left = n - from + 1;

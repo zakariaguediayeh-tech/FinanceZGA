@@ -6,7 +6,7 @@ Application web (PWA) de budget personnel. Données stockées uniquement sur l'a
 
 - **Accueil** : solde du jour, solde prévu fin décembre, montant disponible jusqu'au prochain revenu, alertes, échéances à venir.
 - **Budget** : opérations (avec recherche), enveloppes mensuelles par catégorie, opérations récurrentes. Les mois futurs sont consultables.
-- **Prévisions** : courbe du compte et de l'épargne jusqu'à fin décembre (ou 12 mois glissants), point le plus bas, curseurs « Et si… », détail mois par mois.
+- **Prévisions** : deux courbes, au rythme moyen et au budget alloué, pour le compte et le total, courbe de l'épargne jusqu'à fin décembre (ou 12 mois glissants), point le plus bas, curseurs « Et si… », détail mois par mois.
 - **Épargne** : objectifs avec versement automatique et date d'atteinte, coussin de sécurité, répartition 50/30/20, simulateur, guide.
 
 ## Comment la prévision est calculée
@@ -32,4 +32,4 @@ Clé `mesfinances_v3` du stockage local. Au premier lancement, les données v2 (
 ## Déploiement (GitHub Pages)
 
 Déposer tous les fichiers à la racine du dépôt, puis Settings > Pages > Source : main / root.
-À chaque nouvelle version, changer le nom du cache (`financezga-v3`) dans `sw.js`.
+À chaque nouvelle version, changer le nom du cache (`financezga-v3-1`) dans `sw.js`.

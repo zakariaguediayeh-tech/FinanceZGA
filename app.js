@@ -116,6 +116,8 @@ const err = m => { $("err").textContent = m; $("err").scrollIntoView({ block: "n
 /* ============ PRÉVISION PARTAGÉE ============ */
 const horizon = () => ui.horizon === "year" ? today().slice(0, 4) + "-12" : Core.addM(curM(), 12);
 const sim = (o = {}) => Core.simulate(DB, { today: today(), end: horizon(), expCats: expCats().map(c => c.id), incCats: INCOME_CATS.map(c => c.id), ...o });
+/* L'autre scénario (rythme moyen ou budget alloué). Rien à comparer sans enveloppe, ni sur l'épargne seule */
+const altSim = () => Object.keys(DB.budgets).length && ui.serie !== "endSav" ? sim({ extra: ui.extra, basis: DB.settings.basis === "budget" ? "habit" : "budget" }) : null;
 const firstM = () => DB.tx.reduce((a, t) => t.date < a ? t.date : a, today()).slice(0, 7);
 /* Le passé affiché à gauche de la courbe : depuis janvier, avec au moins 3 mois de recul si on les a */
 function pastRows(n = 3) {
@@ -125,7 +127,9 @@ function pastRows(n = 3) {
 }
 
 /* ============ COURBE DE L'ANNÉE ============ */
-function drawCurve(svg, past, s, key, sel) {
+const LINE = { habit: { c: "#ffc53d", d: "1 6", n: "Rythme moyen" }, budget: { c: "#8fe0ff", d: "9 6", n: "Budget alloué" } };
+/* s : prévision de référence ; alt : l'autre prévision (facultative), tracée en plus */
+function drawCurve(svg, past, s, key, sel, alt) {
   const val = r => key === "tot" ? r.end + r.endSav : r[key], now = key === "tot" ? s.startBal + s.startSav : key === "end" ? s.startBal : s.startSav;
   const ms = [...past, ...s.rows], n = ms.length, W = svg.clientWidth, H = +svg.dataset.h, padT = 14, padB = 30, padX = 10;
   if (!W) return;
@@ -139,12 +143,14 @@ function drawCurve(svg, past, s, key, sel) {
   }
   real.push([tf, now]);
   s.rows.forEach((r, i) => fut.push([(past.length + i + 1) / n, val(r)]));
-  const all = [...real, ...fut].map(p => p[1]); let lo = Math.min(...all), hi = Math.max(...all);
+  const ref = LINE[DB.settings.basis], oth = LINE[DB.settings.basis === "budget" ? "habit" : "budget"];
+  const fut2 = alt ? [[tf, now], ...alt.rows.map((r, i) => [(past.length + i + 1) / n, val(r)])] : [];
+  const all = [...real, ...fut, ...fut2].map(p => p[1]); let lo = Math.min(...all), hi = Math.max(...all);
   if (hi - lo < 1) { hi += 1; lo -= 1; }
   const Y = v => padT + (hi - v) / (hi - lo) * (H - padT - padB);
   const path = a => a.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join("");
   const base = H - padB + 6, end = fut[fut.length - 1];
-  let g = `<path d="${path(fut)}L${X(1)} ${base}L${X(tf)} ${base}Z" fill="#ffc53d" opacity=".13"/>`;
+  let g = `<path d="${path(fut)}L${X(1)} ${base}L${X(tf)} ${base}Z" fill="${ref.c}" opacity=".13"/>`;
   if (real.length > 1) g += `<path d="${path(real)}L${X(tf)} ${base}L${X(real[0][0])} ${base}Z" fill="#fff" opacity=".1"/>`;
   if (lo < 0 && hi > 0) g += `<path d="M${X(0)} ${Y(0)}H${X(1)}" stroke="#ff9d8a" stroke-width="1.5"/><text x="${X(0) + 2}" y="${Y(0) - 5}">0</text>`;
   ms.forEach((r, i) => {
@@ -152,12 +158,16 @@ function drawCurve(svg, past, s, key, sel) {
     if (on) g += `<path d="M${X((i + 1) / n)} ${padT - 8}V${base}" stroke="#fff" stroke-width="1.5" opacity=".6"/>`;
     g += `<text class="${on || (!sel && r.m === curM()) ? "on" : ""}" x="${cx}" y="${H - 7}" text-anchor="middle">${n > 13 ? MON[+r.m.slice(5) - 1][0].toUpperCase() : n > 9 && W < 420 ? MON[+r.m.slice(5) - 1].slice(0, 1).toUpperCase() : mShort(r.m).replace(".", "")}</text>`;
   });
-  g += `<path d="${path(fut)}" fill="none" stroke="#ffc53d" stroke-width="3" stroke-dasharray="1 6" stroke-linecap="round"/>`;
+  const line = (p, l) => `<path d="${path(p)}" fill="none" stroke="${l.c}" stroke-width="3" stroke-dasharray="${l.d}" stroke-linecap="${l === LINE.habit ? "round" : "butt"}"/>`;
+  /* le budget toujours dessous, pour que les deux restent visibles si elles se superposent */
+  const two = [[fut, ref], ...(alt ? [[fut2, oth]] : [])].sort((a, b) => (a[1] === LINE.habit) - (b[1] === LINE.habit));
+  two.forEach(x => { g += line(...x); });
   if (real.length > 1) g += `<path d="${path(real)}" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
   const dot = (p, c) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="6" fill="${c}" stroke="var(--field)" stroke-width="3"/>`;
-  g += dot(fut[0], "#fff") + dot(end, "#ffc53d");
+  if (alt) g += dot(fut2[fut2.length - 1], oth.c);
+  g += dot(fut[0], "#fff") + dot(end, ref.c);
   const si = ms.findIndex(r => r.m === sel);
-  if (si >= 0) g += dot([(si + 1) / n, val(ms[si])], ms[si].real ? "#fff" : "#ffc53d");
+  if (si >= 0) { if (alt && !ms[si].real) g += dot(fut2[si - past.length + 1], oth.c); g += dot([(si + 1) / n, val(ms[si])], ms[si].real ? "#fff" : ref.c); }
   ms.forEach((r, i) => { g += `<rect data-a="pick" data-v="${r.m}" x="${X(i / n)}" y="0" width="${(W - 2 * padX) / n}" height="${H}" fill="transparent" style="cursor:pointer"><title>${cap(mLong(r.m))} : ${esc(eurT(val(r), { r: 1 }))}${r.real ? "" : " (prévu)"}</title></rect>`; });
   svg.innerHTML = g;
 }
@@ -186,7 +196,7 @@ function render() {
 function draw() {
   document.querySelectorAll("svg[data-curve]").forEach(el => {
     const f = ui.tab === "forecast";
-    drawCurve(el, pastRows(f ? 3 : 2), f ? sim({ varPct: ui.varPct, extra: ui.extra }) : sim(), f ? ui.serie : "end", f ? ui.pick : null);
+    drawCurve(el, pastRows(f ? 3 : 2), f ? sim({ varPct: ui.varPct, extra: ui.extra }) : sim(), f ? ui.serie : "end", f ? ui.pick : null, f ? altSim() : null);
   });
   const b = document.querySelector("svg[data-bars]"); if (b) drawBars(b, tableRows(sim({ varPct: ui.varPct, extra: ui.extra })));
 }
@@ -245,7 +255,7 @@ function viewHome() {
     <p class="mut" style="margin-bottom:12px">${P.date ? `jusqu'au prochain revenu, ${dRel(P.date)}` : `jusqu'à la fin ${esc(de(mName(c)))}`}</p>
     <div class="bar split"><i style="--c:var(--brand);width:${Math.max(0, Math.min(100, P.commit / scale * 100))}%"></i><i style="--c:var(--sun);width:${Math.max(0, P.free / scale * 100)}%"></i></div>
     <div class="keys"><div><span class="dot" style="--c:var(--brand)"></span>Engagé<b>${eur(P.commit, { r: 1 })}</b></div><div><span class="dot" style="--c:var(--sun)"></span>Libre<b>${eur(Math.max(0, P.free), { r: 1 })}</b></div></div>
-    ${P.free > 0 && late > 5 ? `<p class="sm mut" style="margin-top:8px">À ton rythme habituel, tu dépenserais ${eur(P.vari, { r: 1 })} d'ici là, soit ${eur(late, { r: 1 })} de trop.</p>` : ""}</section>` : "";
+    ${P.free > 0 && late > 5 ? `<p class="sm mut" style="margin-top:8px">${DB.settings.basis === "budget" ? "Ton budget prévoit encore" : "À ton rythme moyen, tu dépenserais"} ${eur(P.vari, { r: 1 })} d'ici là, soit ${eur(late, { r: 1 })} de trop.</p>` : ""}</section>` : "";
 
   /* À venir (30 jours) */
   const lim = Core.addD(t, 30), up = [];
@@ -335,13 +345,23 @@ function viewForecast() {
   const o = { varPct: ui.varPct, extra: ui.extra }, s = sim(o), what = ui.varPct || ui.extra, base = what ? sim() : s, all = [...pastRows(3), ...s.rows];
   if (ui.pick && !all.some(r => r.m === ui.pick)) ui.pick = null;
   const key = ui.serie, v = r => key === "tot" ? r.end + r.endSav : r[key], p = all.find(r => r.m === ui.pick) || s.rows[s.rows.length - 1];
+  const alt = altSim(), p2 = alt && !p.real ? alt.rows.find(r => r.m === p.m) : null;
   const name = { end: "Ton compte", endSav: "Ton épargne", tot: "Compte et épargne" }[key];
   const field = `<div class="field"><div class="in">${topbar("Prévisions")}${seg("fseg", "serie", [["end", "Compte"], ["endSav", "Épargne"], ["tot", "Total"]], key)}
-    <div style="padding-top:14px"><span class="mut">${name} fin ${mLong(p.m)}${p.real ? "" : ", prévu"}</span><div class="num xl m ${p.real ? "" : "p"}">${esc(eurT(v(p), { r: 1 }))}</div></div></div>
+    <div style="padding-top:14px"><span class="mut">${name} fin ${mLong(p.m)}${p.real ? "" : ", prévu"}</span>${p2 ? `<div class="duo" role="group" aria-label="Prévision de référence">${["habit", "budget"].map(b => `<button data-a="basis" data-v="${b}" aria-pressed="${b === DB.settings.basis}"><span><svg width="26" height="6" aria-hidden="true"><path d="M2 3H25" stroke="${LINE[b].c}" stroke-width="3" stroke-dasharray="${LINE[b].d}" stroke-linecap="${b === "habit" ? "round" : "butt"}"/></svg>${LINE[b].n}</span><b class="num m" style="color:${LINE[b].c}">${esc(eurT(v(b === DB.settings.basis ? p : p2), { r: 1 }))}</b></button>`).join("")}</div>` : `<div class="num xl m ${p.real ? "" : "p"}">${esc(eurT(v(p), { r: 1 }))}</div>`}</div></div>
     <div class="in" style="padding-inline:8px"><svg class="curve" data-curve data-h="210" role="img" aria-label="${name} : ${esc(eurT(v(p), { r: 1 }))} fin ${mLong(p.m)}"></svg></div></div>`;
   const low = DB.open == null ? `<button class="note" data-a="setBalance">${icon("wallet")}<span class="grow">Sans le solde de ton compte, la courbe part de zéro. Indiquer mon solde</span>${icon("chevron-right")}</button>`
     : s.low.v < 0 ? `<div class="note bad">${icon("triangle-alert")}<span>Ton compte passerait à découvert : ${eur(s.low.v, { r: 1 })} ${dRel(s.low.date)}. Décale une dépense ou réduis l'épargne ce mois-là.</span></div>`
       : `<div class="note" style="background:var(--soft);color:var(--ink)">${icon("check")}<span>Pas de découvert prévu. Point le plus bas : ${eur(s.low.v, { r: 1 })} ${dRel(s.low.date)}.</span></div>`;
+
+  /* Écart entre les deux courbes */
+  let gap = "";
+  if (alt) {
+    const H = DB.settings.basis === "habit" ? s : alt, B = H === s ? alt : s, d = v(B.rows[B.rows.length - 1]) - v(H.rows[H.rows.length - 1]), sum = x => expCats().reduce((a, k) => a + x.exp[k.id].v, 0), hv = sum(H), bv = sum(B);
+    gap = `<p style="padding-top:14px">${Math.abs(d) < 5 ? (Core.activeMonths(DB, today()).length ? "Ton rythme moyen colle à ton budget : les deux courbes se superposent." : "Les deux courbes se superposent : sans un mois complet de saisie, ton rythme moyen n'est pas encore connu.")
+      : `En dépensant exactement ton budget, tu finirais ${mLong(horizon())} avec <b class="${d > 0 ? "pos" : "neg"}">${eur(Math.abs(d), { r: 1 })} de ${d > 0 ? "plus" : "moins"}</b> qu'à ton rythme moyen.`}</p>
+      <p class="mut sm" style="margin-top:4px">Dépenses courantes par mois : ${eur(hv, { r: 1 })} en moyenne, ${eur(bv, { r: 1 })} au budget. Tes récurrents s'ajoutent dans les deux cas. Touche un des deux montants en haut pour choisir celui que suit le reste de l'app.</p>`;
+  } else if (!Object.keys(DB.budgets).length) gap = `<button class="note" data-a="allBudgets" style="margin-top:8px">${icon("wallet")}<span class="grow">Définis tes enveloppes pour voir aussi la courbe de ton budget alloué</span>${icon("chevron-right")}</button>`;
 
   const det = ui.pick ? p : s.rows[0], L = (l, x, c) => Math.abs(x) >= .5 ? `<div class="li" style="min-height:44px;padding:4px 0"><span class="dot" style="--c:${c}"></span><span class="grow">${l}</span><span class="a">${eur(x, { r: 1, s: 1 })}</span></div>` : "";
   const detail = `<section>${head(cap(mLong(det.m)), link("openMonth", det.m, "Opérations"))}${L("Revenus", det.inc, "var(--in)")}${L("Charges fixes", -det.fix, "var(--brand)")}${L(det.real ? "Dépenses courantes" : "Dépenses courantes estimées", -det.vari, "var(--out)")}${L("Exceptionnel et prévu", -det.plan, "#8d6ad8")}${L("Mis de côté", -det.sav, "var(--sav)")}
@@ -353,20 +373,20 @@ function viewForecast() {
     <label class="sl"><span>Épargne en plus chaque mois<b id="we">${eurT(ui.extra)}</b></span><input type="range" id="wi-ext" min="0" max="500" step="10" value="${ui.extra}"></label>
     <p id="wr" style="margin-top:6px">${wiText(s, base)}</p></section>`;
 
-  const src = { manuel: "fixé par toi", enveloppe: "selon l'enveloppe", habitude: "selon tes habitudes" };
+  const src = { manuel: "fixé par toi", enveloppe: "selon l'enveloppe", habitude: "selon ton rythme moyen" };
   const est = expCats().map(k => ({ k, e: s.exp[k.id] })).sort((a, b) => b.e.v - a.e.v), ei = INCOME_CATS.map(k => ({ k, e: s.inc[k.id] })).filter(x => x.e.v > 0);
   const n = Core.activeMonths(DB, today()).length;
   const hyp = `<section>${head("Dépenses estimées", `<span class="b nw">${eur(est.reduce((a, x) => a + x.e.v, 0), { r: 1 })} <span class="mut">/ mois</span></span>`)}
-    ${seg("seg", "basis", [["habit", "Mes habitudes"], ["budget", "Mes enveloppes"]], DB.settings.basis)}
-    <p class="mut sm" style="margin:10px 0 4px">${DB.settings.basis === "habit" ? (n ? `Moyenne de ${n === 1 ? "ton dernier mois complet" : `tes ${n} derniers mois saisis`}, sans les récurrents ni l'exceptionnel.` : "Pas encore un mois complet de saisie : l'estimation s'affinera toute seule.") : "Tu dépenses exactement tes enveloppes. Les catégories sans enveloppe suivent tes habitudes."} Touche une ligne pour la corriger.</p>
-    ${[...ei, ...est].map(x => `<button class="li" data-a="editEst" data-v="${x.k.id}" style="min-height:52px">${tile(x.k)}<span class="grow"><span class="t" style="display:block">${esc(x.k.n)}</span><span class="d">${src[x.e.src]}</span></span><span class="a">${eur(x.e.v, { r: 1 })}</span></button>`).join("")}</section>`;
+    ${seg("seg", "basis", [["habit", "Rythme moyen"], ["budget", "Budget alloué"]], DB.settings.basis)}
+    <p class="mut sm" style="margin:10px 0 4px">${DB.settings.basis === "habit" ? (n ? `Moyenne de ${n === 1 ? "ton dernier mois complet" : `tes ${n} derniers mois saisis`}, sans les récurrents ni l'exceptionnel.` : "Pas encore un mois complet de saisie : l'estimation s'affinera toute seule.") : "Tu dépenses exactement tes enveloppes. Les catégories sans enveloppe suivent ton rythme moyen."} Touche une ligne pour la corriger.</p>
+    ${[...ei, ...est].map(x => `<button class="li" data-a="${DB.settings.basis === "budget" && x.e.src === "enveloppe" ? "editBudget" : "editEst"}" data-v="${x.k.id}" style="min-height:52px">${tile(x.k)}<span class="grow"><span class="t" style="display:block">${esc(x.k.n)}</span><span class="d">${src[x.e.src]}</span></span><span class="a">${eur(x.e.v, { r: 1 })}</span></button>`).join("")}</section>`;
 
   const rows = tableRows(s);
   const tab = `<section>${head("Mois par mois", `<button class="link" data-a="past">${ui.past ? "Réduire" : "12 mois passés"}</button>`)}
     <div class="lg" style="margin-bottom:8px"><span><i class="dot" style="--c:var(--in)"></i>Entrées</span><span><i class="dot" style="--c:var(--out)"></i>Sorties</span><span><i class="dot" style="--c:var(--sun);border-radius:50%"></i>Prévu (barres claires)</span></div>
     <svg class="bars" data-bars role="img" aria-label="Entrées et sorties par mois, détaillées dans le tableau"></svg>
     <table style="margin-top:8px"><thead><tr><th>Mois</th><th>Entrées</th><th>Sorties</th><th>Épargne</th><th>Solde</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.real ? "" : "f"} ${r.m === ui.pick ? "on" : ""}" data-a="pick" data-v="${r.m}"><td>${cap(mShort(r.m))}${r.m.slice(0, 4) !== today().slice(0, 4) ? " " + r.m.slice(2, 4) : ""}</td>${[r.inc, r.out, r.sav, r.end].map((x, i) => `<td class="${i === 3 && x < 0 ? "neg" : ""}"><span class="m">${esc(eurT(x, { r: 1, nu: 1 }))}</span></td>`).join("")}</tr>`).join("")}</tbody></table></section>`;
-  return field + `<div class="in"><div style="padding:16px 0 4px">${seg("seg", "horizon", [["year", "Jusqu'à fin " + today().slice(0, 4)], ["12", "12 mois glissants"]], ui.horizon)}</div><div style="padding-top:12px">${low}</div>${detail}${wi}${tab}${hyp}</div>`;
+  return field + `<div class="in"><div style="padding:16px 0 4px">${seg("seg", "horizon", [["year", "Jusqu'à fin " + today().slice(0, 4)], ["12", "12 mois glissants"]], ui.horizon)}</div>${gap}<div style="padding-top:12px">${low}</div>${detail}${wi}${tab}${hyp}</div>`;
 }
 function wiText(s, b) {
   if (!ui.varPct && !ui.extra) return `<span class="mut">Bouge un curseur pour voir l'effet sur la fin ${esc(de("année"))}.</span>`;
